@@ -1,34 +1,31 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { useAuth } from '../context/useAuth';
+import { PixCheckoutModal } from './PixCheckoutModal';
 import { X, CheckCircle2, Crown, Zap, Sparkles, ShieldCheck, ArrowRight, Lock } from 'lucide-react';
 
 export const UpgradeModal = ({ totalQuestoes = 0 }) => {
   const {
     modalUpgradeAberto,
     fecharModalUpgrade,
-    isVip,
-    abrirModalAuth,
-    user
+    isVip
   } = useAuth();
 
-  if (!modalUpgradeAberto) return null;
+  const [modalPixAberto, setModalPixAberto] = useState(false);
+
+  if (!modalUpgradeAberto && !modalPixAberto) return null;
 
   const totalLabel = totalQuestoes > 0
     ? `${totalQuestoes.toLocaleString('pt-BR')} q. auditadas`
     : 'acervo completo auditado';
 
   const handleCheckout = () => {
-    if (!user) {
-      fecharModalUpgrade();
-      abrirModalAuth('cadastro');
-      return;
-    }
-    // Redirecionamento para o checkout oficial seguro
-    alert('Você será redirecionado para o ambiente seguro de pagamento oficial (PIX / Cartão). Em preparação final!');
+    setModalPixAberto(true);
   };
 
   return (
-    <div className="modal-overlay animate-fade-in" onClick={fecharModalUpgrade}>
+    <>
+      {modalUpgradeAberto && !modalPixAberto && (
+        <div className="modal-overlay animate-fade-in" onClick={fecharModalUpgrade}>
       <div className="modal-content upgrade-modal-box" onClick={(e) => e.stopPropagation()}>
         {/* Botão de Fechar */}
         <button className="btn-close-modal" onClick={fecharModalUpgrade} title="Fechar">
@@ -171,6 +168,14 @@ export const UpgradeModal = ({ totalQuestoes = 0 }) => {
         </div>
       </div>
     </div>
+      )}
+
+      <PixCheckoutModal
+        aberto={modalPixAberto}
+        aoFechar={() => setModalPixAberto(false)}
+        valor={97.00}
+      />
+    </>
   );
 };
 

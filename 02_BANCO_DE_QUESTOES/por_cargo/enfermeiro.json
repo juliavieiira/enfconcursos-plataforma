@@ -16390,7 +16390,7 @@
       },
       {
         "id": "D",
-        "texto": "3 doses e 2 reforços 570 Ano: 2023"
+        "texto": "3 doses e 1 reforço"
       }
     ],
     "resposta_correta": "C",
@@ -16400,15 +16400,15 @@
     "analise_distratores": [
       {
         "letra": "A",
-        "motivo": "Incorreta perante os protocolos técnicos, pois '2 doses e 2 reforços...' não atende às diretrizes oficiais do Ministério da Saúde."
+        "motivo": "Incorreta: o esquema da pentavalente exige 3 doses primárias (aos 2, 4 e 6 meses), e não 2 doses."
       },
       {
         "letra": "B",
-        "motivo": "Incorreta perante os protocolos técnicos, pois '2 doses e 1 reforço...' não atende às diretrizes oficiais do Ministério da Saúde."
+        "motivo": "Incorreta: são necessárias 3 doses no primeiro ano de vida e 2 reforços com a vacina DTP."
       },
       {
         "letra": "D",
-        "motivo": "Incorreta perante os protocolos técnicos, pois '3 doses e 2 reforços 570 Ano: 2023...' não atende às diretrizes oficiais do Ministério da Saúde."
+        "motivo": "Incorreta: são necessários 2 reforços com a vacina DTP (aos 15 meses e 4 anos), e não apenas 1 reforço."
       }
     ],
     "comentario": "Conforme o Manual de Normas e Procedimentos para Vacinação do Programa Nacional de Imunizações (PNI/Ministério da Saúde), as indicações, contraindicações, vias de administração e esquemas vacinais seguem critérios imunológicos rigorosos. A alternativ..."
