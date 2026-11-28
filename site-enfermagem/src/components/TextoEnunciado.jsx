@@ -120,11 +120,10 @@ export const TextoEnunciado = ({ enunciado, questaoId }) => {
     );
   }
 
-  // Detecta textos longos de apoio tanto no padrão SELECON ("Leia o texto a seguir")
-  // quanto no padrão FCC ("Atenção: Para responder à questão, baseie-se no texto seguinte.", "Considere o texto...", etc.)
-  const triggerRegex = /(.*?)(leia o texto(?:\s+a\s+seguir|\s+abaixo)?(?:[^\n.:]*[:.]?)|atenção:\s*(?:para responder[^.\n]*texto[^.\n]*\.|considere[^.\n]*\.|leia[^.\n]*\.))\s*([\s\S]*)/i;
+  // Detecta textos longos de apoio no padrão SELECON, FCC, Cebraspe, IBFC, etc.
+  const triggerRegex = /(.*?)(leia\s+(?:o\s+texto|o\s+fragmento|o\s+trecho|a\s+tirinha|a\s+charge|o\s+poema|a\s+cr[oó]nica|a\s+reportagem|o\s+artigo)?(?:\s+a\s+seguir|\s+abaixo|\s+seguinte)?(?:[^\n.:]*[:.]?)|atenção:\s*(?:para\s+responder[^.\n]*texto[^.\n]*\.|considere[^.\n]*\.|leia[^.\n]*\.)|considere\s+(?:o\s+texto|o\s+seguinte\s+texto|a\s+tirinha|a\s+seguir)[^\n.:]*[:.]?|texto\s+(?:[iIvVxX\d]+)(?:[^\n.:]*[:.]?))\s*([\s\S]*)/i;
   const match = enunciado.match(triggerRegex);
-  const isTextoLongoComLeitura = Boolean(match && enunciado.length > 260);
+  let isTextoLongoComLeitura = Boolean(match && enunciado.length > 260);
 
   // Modal Lightbox Render
   const renderLightbox = () => {
@@ -160,6 +159,33 @@ export const TextoEnunciado = ({ enunciado, questaoId }) => {
     );
   };
 
+  let prefixo = '';
+  let triggerLabel = 'Leia o texto a seguir';
+  let resto = '';
+
+  if (isTextoLongoComLeitura && match) {
+    prefixo = match[1].trim();
+    const triggerRaw = match[2].trim();
+    triggerLabel = /leia/i.test(triggerRaw) || /texto/i.test(triggerRaw) ? triggerRaw : 'Leia o texto a seguir';
+    resto = match[3].trim();
+  } else if (enunciado.length > 380 && enunciado.includes('\n')) {
+    // Fallback: texto longo com parágrafos cujo último parágrafo é uma pergunta/comando
+    const paragrafos = enunciado.split(/\n\s*\n/).map(p => p.trim()).filter(Boolean);
+    if (paragrafos.length >= 2) {
+      const ultimo = paragrafos[paragrafos.length - 1];
+      if (
+        ultimo.length >= 15 &&
+        ultimo.length <= 520 &&
+        (/[:?]\s*$/.test(ultimo) ||
+          /^(?:de acordo|segundo|com base|no texto|a frase|a afirmação|a expressão|no trecho|em relação|assinale|está correta|considerando|o segmento|o trecho|na frase|na passagem|no \d+[ºª°]? parágrafo|[“"]|ao recorrer|quanto ao|em conformidade|tendo em vista|o slogan|na palavra)/i.test(ultimo))
+      ) {
+        isTextoLongoComLeitura = true;
+        triggerLabel = 'Texto de Leitura e Interpretação';
+        resto = enunciado;
+      }
+    }
+  }
+
   if (!isTextoLongoComLeitura) {
     return (
       <>
@@ -170,11 +196,6 @@ export const TextoEnunciado = ({ enunciado, questaoId }) => {
       </>
     );
   }
-
-  const prefixo = match[1].trim();
-  const triggerRaw = match[2].trim();
-  const triggerLabel = /leia o texto/i.test(triggerRaw) ? triggerRaw : 'Leia o texto a seguir';
-  const resto = match[3].trim();
 
   let textoLeitura = resto;
   let comando = '';
@@ -187,7 +208,7 @@ export const TextoEnunciado = ({ enunciado, questaoId }) => {
       ultimo.length >= 15 &&
       ultimo.length <= 520 &&
       (/[:?]\s*$/.test(ultimo) ||
-        /^(?:de acordo|segundo|com base|no texto|a frase|a afirmação|a expressão|no trecho|em relação|assinale|está correta|considerando|o segmento|o trecho|na frase|na passagem|no \d+[ºª°]? parágrafo|[“"])/i.test(ultimo))
+        /^(?:de acordo|segundo|com base|no texto|a frase|a afirmação|a expressão|no trecho|em relação|assinale|está correta|considerando|o segmento|o trecho|na frase|na passagem|no \d+[ºª°]? parágrafo|[“"]|ao recorrer|quanto ao|em conformidade|tendo em vista|o slogan|na palavra)/i.test(ultimo))
     ) {
       comando = ultimo;
       textoLeitura = paragrafos.slice(0, -1).join('\n\n');
