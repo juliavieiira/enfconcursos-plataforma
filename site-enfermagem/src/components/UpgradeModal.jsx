@@ -7,7 +7,6 @@ export const UpgradeModal = ({ totalQuestoes = 0 }) => {
     modalUpgradeAberto,
     fecharModalUpgrade,
     isVip,
-    atualizarPlano,
     abrirModalAuth,
     user
   } = useAuth();
@@ -24,19 +23,8 @@ export const UpgradeModal = ({ totalQuestoes = 0 }) => {
       abrirModalAuth('cadastro');
       return;
     }
-    // Integração futura com Gateway de Pagamento (Asaas / Mercado Pago / Stripe)
-    alert('Integração de pagamento em preparação! Você pode clicar em "Ativar VIP Instantâneo para Teste" abaixo para experimentar todos os recursos VIP agora mesmo.');
-  };
-
-  const handleToggleVipTeste = async () => {
-    if (!user) {
-      fecharModalUpgrade();
-      abrirModalAuth('cadastro');
-      return;
-    }
-    const novo = isVip ? 'gratuito' : 'vip';
-    await atualizarPlano(novo);
-    fecharModalUpgrade();
+    // Redirecionamento para o checkout oficial seguro
+    alert('Você será redirecionado para o ambiente seguro de pagamento oficial (PIX / Cartão). Em preparação final!');
   };
 
   return (
@@ -95,13 +83,7 @@ export const UpgradeModal = ({ totalQuestoes = 0 }) => {
               {!isVip ? (
                 <span className="current-plan-badge">Seu Plano Atual</span>
               ) : (
-                <button
-                  type="button"
-                  className="btn-plan-secondary"
-                  onClick={handleToggleVipTeste}
-                >
-                  Voltar para Gratuito (Teste)
-                </button>
+                <span className="current-plan-badge" style={{ opacity: 0.6 }}>Plano Inicial</span>
               )}
             </div>
           </div>
@@ -186,16 +168,6 @@ export const UpgradeModal = ({ totalQuestoes = 0 }) => {
             <span>Garantia incondicional de 7 dias • Acesso imediato via PIX ou Cartão • Pagamento único sem renovação automática</span>
           </div>
 
-          <div className="dev-test-action" style={{ marginTop: '0.75rem' }}>
-            <button
-              type="button"
-              className="btn-toggle-test-vip"
-              onClick={handleToggleVipTeste}
-              title="Ativa ou desativa o plano VIP instantaneamente para demonstração"
-            >
-              {isVip ? '↺ Alternar para Modo Gratuito (5 q./dia)' : '⚡ Ativar VIP Instantâneo para Teste'}
-            </button>
-          </div>
         </div>
       </div>
     </div>

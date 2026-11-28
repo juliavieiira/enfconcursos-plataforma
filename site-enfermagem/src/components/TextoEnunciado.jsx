@@ -62,6 +62,20 @@ const formatarTextoComDestaques = (rawText) => {
 };
 
 /**
+ * Sanitiza URLs de imagens para evitar XSS (bloqueia esquemas perigosos como javascript:, etc.)
+ */
+const sanitizeImageUrl = (rawUrl) => {
+  if (!rawUrl || typeof rawUrl !== 'string') return '';
+  const trimmed = rawUrl.trim();
+  // Permite apenas caminhos relativos seguros (/ ou ./) ou protocolos http:// / https://
+  if (/^(\/|\.\/|https?:\/\/)/i.test(trimmed)) {
+    if (/javascript:/i.test(trimmed)) return '';
+    return trimmed;
+  }
+  return '';
+};
+
+/**
  * Utilitário para parsear markdown de imagens:
  * ![alt text](/questoes_imagens/...) ou [IMAGEM: /questoes_imagens/... | legenda]
  */
@@ -124,15 +138,19 @@ const renderizarTextoComImagens = (texto, onZoom) => {
         </span>
       );
     }
+
+    const safeUrl = sanitizeImageUrl(part.url);
+    if (!safeUrl) return null;
+
     return (
       <div className="questao-imagem-container" key={`img-${idx}`}>
         <figure className="questao-imagem-card">
           <img
-            src={part.url}
+            src={safeUrl}
             alt={part.alt || 'Ilustração da questão'}
             className="questao-imagem-img"
             loading="lazy"
-            onClick={() => onZoom && onZoom({ url: part.url, alt: part.alt })}
+            onClick={() => onZoom && onZoom({ url: safeUrl, alt: part.alt })}
             title="Clique na imagem para ampliar em tela cheia"
           />
           {part.alt && (
@@ -205,7 +223,7 @@ export const TextoEnunciado = ({ enunciado, questaoId }) => {
             ✕
           </button>
           <img
-            src={imagemModal.url}
+            src={sanitizeImageUrl(imagemModal.url)}
             alt={imagemModal.alt || 'Imagem da questão'}
             className="questao-imagem-modal-img"
           />

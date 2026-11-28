@@ -300,14 +300,17 @@ export const AuthProvider = ({ children }) => {
     return data;
   };
 
-  const atualizarPlano = async (novoPlano) => {
-    if (!profile) return;
-    const atualizado = { ...profile, plano: novoPlano };
-    setProfile(atualizado);
-
+  // Recarrega o perfil oficial do aluno a partir do Supabase (ex: após retorno do checkout)
+  const recarregarPerfil = async () => {
     if (user) {
-      await supabase.from('profiles').update({ plano: novoPlano }).eq('id', user.id);
+      await carregarPerfil(user);
     }
+  };
+
+  // Bloqueio de segurança anti-fraude: plano só é concedido via webhook oficial de pagamento
+  const atualizarPlano = async () => {
+    console.warn('[Segurança EnfConcursos] A elevação manual de plano pelo cliente foi desativada. O status VIP é validado estritamente via confirmação de pagamento oficial.');
+    await recarregarPerfil();
   };
 
   const abrirModalAuth = (modo = 'login') => {
@@ -339,6 +342,7 @@ export const AuthProvider = ({ children }) => {
         verificarCodigoOtp,
         logout,
         recuperarSenha,
+        recarregarPerfil,
         atualizarPlano,
         modalAuthAberto,
         modalAuthModo,

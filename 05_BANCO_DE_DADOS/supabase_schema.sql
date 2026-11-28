@@ -87,6 +87,45 @@ CREATE POLICY "Usuário pode atualizar seu próprio perfil básico"
   ON public.profiles FOR UPDATE
   USING (auth.uid() = id);
 
+-- 4.1 Trigger de Segurança: Bloqueia auto-elevação de privilégios ou plano pelo cliente
+-- Garante que um aluno normal autenticado NÃO possa forçar plano = 'vip', limite_diario ou status via client-side.
+CREATE OR REPLACE FUNCTION public.proteger_colunas_sensiveis_perfil()
+RETURNS TRIGGER AS $$
+BEGIN
+  -- Se a mutação vier de um cliente autenticado normal (role 'authenticated' ou 'anon')
+  IF auth.role() = 'authenticated' OR auth.role() = 'anon' THEN
+    IF NEW.plano IS DISTINCT FROM OLD.plano THEN
+      RAISE EXCEPTION 'Acesso negado: O plano VIP só pode ser concedido após confirmação do webhook oficial de pagamento.';
+    END IF;
+
+    IF NEW.data_expiracao_vip IS DISTINCT FROM OLD.data_expiracao_vip THEN
+      RAISE EXCEPTION 'Acesso negado: Alteração manual da data VIP é proibida.';
+    END IF;
+
+    IF NEW.limite_diario IS DISTINCT FROM OLD.limite_diario THEN
+      RAISE EXCEPTION 'Acesso negado: O limite diário de questões é protegido pelo servidor.';
+    END IF;
+
+    IF NEW.status IS DISTINCT FROM OLD.status THEN
+      RAISE EXCEPTION 'Acesso negado: O status da conta só pode ser alterado por processos administrativos.';
+    END IF;
+
+    IF NEW.gateway_customer_id IS DISTINCT FROM OLD.gateway_customer_id OR 
+       NEW.gateway_subscription_id IS DISTINCT FROM OLD.gateway_subscription_id THEN
+      RAISE EXCEPTION 'Acesso negado: Modificação direta de identificadores de pagamento proibida.';
+    END IF;
+  END IF;
+
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER;
+
+DROP TRIGGER IF EXISTS trigger_proteger_perfil ON public.profiles;
+CREATE TRIGGER trigger_proteger_perfil
+  BEFORE UPDATE ON public.profiles
+  FOR EACH ROW
+  EXECUTE PROCEDURE public.proteger_colunas_sensiveis_perfil();
+
 -- Políticas de RLS para user_answers
 CREATE POLICY "Usuário pode visualizar seu próprio histórico de respostas"
   ON public.user_answers FOR SELECT
