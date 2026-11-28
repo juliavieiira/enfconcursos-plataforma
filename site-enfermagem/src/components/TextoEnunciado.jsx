@@ -260,18 +260,15 @@ export const TextoEnunciado = ({ enunciado, questaoId }) => {
   let textoLeitura = resto;
   let comando = '';
 
-  // 1. Se houver separação explícita por parágrafo (\n\n), testa se o último parágrafo é o comando da questão
+  // 1. Se houver separação explícita por parágrafo (\n\n), o último parágrafo é o comando da questão
   const paragrafos = resto.split(/\n\s*\n/).map(p => p.trim()).filter(Boolean);
   if (paragrafos.length >= 2) {
     const ultimo = paragrafos[paragrafos.length - 1];
-    if (
-      ultimo.length >= 15 &&
-      ultimo.length <= 600 &&
-      (/[:?]\s*$/.test(ultimo) ||
-        /^(?:de acordo|segundo|com base|no texto|a frase|a afirmação|a expressão|no trecho|em relação|assinale|está correta|considerando|o segmento|o trecho|na frase|na passagem|no \d+[ºª°]? parágrafo|[“"]|ao recorrer|quanto ao|em conformidade|tendo em vista|o slogan|na palavra|para responder|identifica-se)/i.test(ultimo))
-    ) {
+    const textoAnterior = paragrafos.slice(0, -1).join('\n\n');
+    // Em questões com texto de apoio, o último parágrafo com tamanho proporcional (< 650 caracteres) é o comando da questão
+    if (ultimo.length >= 15 && ultimo.length <= 650 && textoAnterior.length >= 120) {
       comando = ultimo;
-      textoLeitura = paragrafos.slice(0, -1).join('\n\n');
+      textoLeitura = textoAnterior;
     }
   }
 
@@ -301,7 +298,9 @@ export const TextoEnunciado = ({ enunciado, questaoId }) => {
 
   // Limpeza defensiva do comando para evitar que restos de fontes/citações fiquem grudados
   if (comando) {
-    comando = comando.replace(/^(?:(?:em\s+\d{2}\/\d{2}\/\d{4}\.|\(?Fonte:[^)]+\)?|Excerto adaptado\.?|Acesso em [^\n.]+?\.)\s*)+/i, '').trim();
+    comando = comando
+      .replace(/^(?:(?:em\s+\d{2}\/\d{2}\/\d{4}\.|\(?Fonte:[^)]+\)?|Excerto(?:\s+adaptado)?\.?|Texto\s+adaptado\.?|Acesso\s+em(?:\s+)?(?:\d{2}[/-]\d{2}[/-]\d{4}|\d{2}\s+[a-z]{3}\.\s+\d{4})?[.:]?)\s*)+/i, '')
+      .trim();
   }
 
   // Versão resumida para quando a caixa estiver recolhida (substitui markdown de imagem por aviso amigável e limpa marcadores de formatação)
