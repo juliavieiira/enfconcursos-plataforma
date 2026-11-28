@@ -12,7 +12,8 @@ import {
   Sparkles,
   CreditCard,
   CheckCircle2,
-  Lock
+  Lock,
+  MessageCircle
 } from 'lucide-react';
 
 export const PixCheckoutModal = ({ aberto, aoFechar, valor = 97.00 }) => {
@@ -509,6 +510,34 @@ export const PixCheckoutModal = ({ aberto, aoFechar, valor = 97.00 }) => {
                       <div>1. Abra o aplicativo do seu banco (Nubank, Inter, Caixa, Itaú, etc.).</div>
                       <div>2. Escolha <strong>Área PIX</strong> &gt; <strong>Ler QR Code</strong> ou <strong>PIX Copia e Cola</strong>.</div>
                       <div>3. Cole o código ou aponte a câmera e confirme o pagamento de <strong>R$ 97,00</strong>.</div>
+                    </div>
+
+                    {/* Botão de Envio de Comprovante no WhatsApp */}
+                    <div style={{ marginTop: '0.85rem', textAlign: 'center' }}>
+                      <a
+                        href={`https://wa.me/${import.meta.env.VITE_WHATSAPP_SUPORTE || '5561999999999'}?text=${encodeURIComponent(`Olá! Acabei de realizar o PIX de R$ 97,00 no EnfConcursos. Meu contato cadastrado é: ${contatoAluno || user?.email || 'Aluno'} (Pedido: ${dadosPix?.txid || ''})`)}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          gap: '0.45rem',
+                          color: '#0d9488',
+                          background: '#f0fdfa',
+                          border: '1px solid #ccfbf1',
+                          padding: '0.65rem 1rem',
+                          borderRadius: '0.65rem',
+                          fontSize: '0.84rem',
+                          fontWeight: 700,
+                          textDecoration: 'none',
+                          width: '100%',
+                          boxSizing: 'border-box'
+                        }}
+                      >
+                        <MessageCircle size={16} color="#0d9488" />
+                        <span>Já fez o PIX? Clique aqui para enviar o comprovante via WhatsApp</span>
+                      </a>
                     </div>
                   </div>
                 )}
