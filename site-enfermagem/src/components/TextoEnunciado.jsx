@@ -2,6 +2,66 @@ import React, { useState, useEffect } from 'react';
 import { ChevronDown, ChevronUp, BookOpen } from 'lucide-react';
 
 /**
+ * Utilitário para formatar destaques (**palavra**, __palavra__, <u>palavra</u>, <b>palavra</b>)
+ * Garante que termos em destaque fiquem evidentes, com alto contraste e legibilidade.
+ */
+const formatarTextoComDestaques = (rawText) => {
+  if (!rawText || typeof rawText !== 'string') return rawText;
+  const regex = /(\*\*([^*]+)\*\*|__([^_]+)__|<u>([^<]+)<\/u>|<b>([^<]+)<\/b>)/g;
+  const elements = [];
+  let lastIndex = 0;
+  let match;
+
+  while ((match = regex.exec(rawText)) !== null) {
+    if (match.index > lastIndex) {
+      elements.push(rawText.slice(lastIndex, match.index));
+    }
+    const boldContent = match[2] || match[3] || match[5];
+    const underlineContent = match[4];
+
+    if (boldContent) {
+      elements.push(
+        <strong
+          key={`bold-${match.index}`}
+          style={{
+            fontWeight: 700,
+            color: '#0f766e',
+            backgroundColor: '#fef3c7',
+            padding: '1px 5px',
+            borderRadius: '4px',
+            textDecoration: 'underline',
+            textUnderlineOffset: '3px'
+          }}
+        >
+          {boldContent}
+        </strong>
+      );
+    } else if (underlineContent) {
+      elements.push(
+        <u
+          key={`u-${match.index}`}
+          style={{
+            fontWeight: 700,
+            color: '#0f766e',
+            textDecorationThickness: '2px',
+            textUnderlineOffset: '3px'
+          }}
+        >
+          {underlineContent}
+        </u>
+      );
+    }
+    lastIndex = regex.lastIndex;
+  }
+
+  if (lastIndex < rawText.length) {
+    elements.push(rawText.slice(lastIndex));
+  }
+
+  return elements.length > 0 ? elements : rawText;
+};
+
+/**
  * Utilitário para parsear markdown de imagens:
  * ![alt text](/questoes_imagens/...) ou [IMAGEM: /questoes_imagens/... | legenda]
  */
@@ -51,16 +111,16 @@ const renderizarTextoComImagens = (texto, onZoom) => {
     });
   }
 
-  // Se não tem imagens, retorna texto puro
+  // Se não tem imagens, retorna texto com formatação de destaques
   if (parts.length === 1 && parts[0].type === 'text') {
-    return <span style={{ whiteSpace: 'pre-line' }}>{parts[0].content}</span>;
+    return <span style={{ whiteSpace: 'pre-line' }}>{formatarTextoComDestaques(parts[0].content)}</span>;
   }
 
   return parts.map((part, idx) => {
     if (part.type === 'text') {
       return (
         <span key={`txt-${idx}`} style={{ whiteSpace: 'pre-line' }}>
-          {part.content}
+          {formatarTextoComDestaques(part.content)}
         </span>
       );
     }
@@ -206,9 +266,9 @@ export const TextoEnunciado = ({ enunciado, questaoId }) => {
     const ultimo = paragrafos[paragrafos.length - 1];
     if (
       ultimo.length >= 15 &&
-      ultimo.length <= 520 &&
+      ultimo.length <= 600 &&
       (/[:?]\s*$/.test(ultimo) ||
-        /^(?:de acordo|segundo|com base|no texto|a frase|a afirmação|a expressão|no trecho|em relação|assinale|está correta|considerando|o segmento|o trecho|na frase|na passagem|no \d+[ºª°]? parágrafo|[“"]|ao recorrer|quanto ao|em conformidade|tendo em vista|o slogan|na palavra)/i.test(ultimo))
+        /^(?:de acordo|segundo|com base|no texto|a frase|a afirmação|a expressão|no trecho|em relação|assinale|está correta|considerando|o segmento|o trecho|na frase|na passagem|no \d+[ºª°]? parágrafo|[“"]|ao recorrer|quanto ao|em conformidade|tendo em vista|o slogan|na palavra|para responder|identifica-se)/i.test(ultimo))
     ) {
       comando = ultimo;
       textoLeitura = paragrafos.slice(0, -1).join('\n\n');
@@ -217,21 +277,21 @@ export const TextoEnunciado = ({ enunciado, questaoId }) => {
 
   // 2. Fallback por padrão de Fonte / citação / última sentença interrogativa ou terminada em ":"
   if (!comando) {
-    const cutPattern = /([\s\S]*?(?:Fonte:[^\n]+?\.?|\(Adaptado de:[^)]+\)|\(Disponível em:[^)]+\)|Excerto adaptado\.?))\s+([A-ZÁÉÍÓÚ“"][^\n]*?[:?]\s*)$/i;
+    const cutPattern = /([\s\S]*?(?:Fonte:\s*Acesso\s+em\s+[^\n]+?(?:Excerto\s+adaptado\.?|\.|$)|Fonte:[^\n]+?(?:Excerto adaptado\.?|\.|$)|(?:\(Adaptado de:[^)]+\)|\(Disponível em:[^)]+\)|Excerto adaptado\.?)))\s+([A-ZÁÉÍÓÚ“"][^\n]*?[:?]\s*)$/i;
     const cutMatch = resto.match(cutPattern);
-    if (cutMatch && cutMatch[2].length > 15 && cutMatch[2].length < 480) {
+    if (cutMatch && cutMatch[2].length > 15 && cutMatch[2].length < 520) {
       textoLeitura = cutMatch[1].trim();
       comando = cutMatch[2].trim();
     } else {
       const citPattern = /([\s\S]*?(?:“[^”]+”|"[^"]+")\s*\([^)]+parágrafo\)\.?)\s+(.+[:?]\s*)$/i;
       const citMatch = resto.match(citPattern);
-      if (citMatch && citMatch[2].length > 15 && citMatch[2].length < 480) {
+      if (citMatch && citMatch[2].length > 15 && citMatch[2].length < 520) {
         textoLeitura = citMatch[1].trim();
         comando = citMatch[2].trim();
       } else {
         const lastSentencePattern = /([\s\S]*?[.!?])\s+([A-ZÁÉÍÓÚ“"][^.]*?[:?]\s*)$/;
         const lastMatch = resto.match(lastSentencePattern);
-        if (lastMatch && lastMatch[2].length >= 15 && lastMatch[2].length < 380) {
+        if (lastMatch && lastMatch[2].length >= 15 && lastMatch[2].length < 420) {
           textoLeitura = lastMatch[1].trim();
           comando = lastMatch[2].trim();
         }
@@ -239,8 +299,15 @@ export const TextoEnunciado = ({ enunciado, questaoId }) => {
     }
   }
 
-  // Versão resumida para quando a caixa estiver recolhida (substitui markdown de imagem por aviso amigável)
+  // Limpeza defensiva do comando para evitar que restos de fontes/citações fiquem grudados
+  if (comando) {
+    comando = comando.replace(/^(?:(?:em\s+\d{2}\/\d{2}\/\d{4}\.|\(?Fonte:[^)]+\)?|Excerto adaptado\.?|Acesso em [^\n.]+?\.)\s*)+/i, '').trim();
+  }
+
+  // Versão resumida para quando a caixa estiver recolhida (substitui markdown de imagem por aviso amigável e limpa marcadores de formatação)
   const resumoTextoLeitura = textoLeitura
+    .replace(/\*\*/g, '')
+    .replace(/__([^_]+)__/g, '$1')
     .replace(/!\[(.*?)\]\(.*?\)/g, ' 🖼️ [$1] ')
     .replace(/\[IMAGEM:\s*[^\]|]+(?:\|\s*([^\]]+))?\]/g, ' 🖼️ [$1] ');
 
