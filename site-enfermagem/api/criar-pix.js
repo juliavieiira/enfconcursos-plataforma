@@ -42,6 +42,61 @@ export default async function handler(req, res) {
     const idempotencyKey = `ENF-${userId || 'ANON'}-${Date.now()}`;
     const webhookUrl = process.env.VITE_WEBHOOK_URL || `${req.headers.origin || 'https://enfconcursos.com.br'}/api/webhook-mercadopago`;
 
+    // 1. Tenta criar via a nova API de Orders (padrão moderno do Mercado Pago)
+    try {
+      const orderPayload = {
+        type: 'online',
+        total_amount: Number(valor).toFixed(2),
+        external_reference: userId || '',
+        processing_mode: 'automatic',
+        transactions: {
+          payments: [
+            {
+              amount: Number(valor).toFixed(2),
+              payment_method: {
+                id: 'pix',
+                type: 'bank_transfer'
+              }
+            }
+          ]
+        },
+        payer: {
+          email: emailAluno
+        }
+      };
+
+      const orderRes = await fetch('https://api.mercadopago.com/v1/orders', {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${mpAccessToken}`,
+          'Content-Type': 'application/json',
+          'X-Idempotency-Key': idempotencyKey
+        },
+        body: JSON.stringify(orderPayload)
+      });
+
+      if (orderRes.ok) {
+        const orderData = await orderRes.json();
+        const paymentItem = orderData.transactions?.payments?.[0];
+        const pm = paymentItem?.payment_method;
+
+        if (pm?.qr_code) {
+          return res.status(200).json({
+            id: orderData.id,
+            paymentId: paymentItem?.id,
+            status: orderData.status,
+            copiaECola: pm.qr_code || '',
+            qrCodeBase64: pm.qr_code_base64 ? `data:image/png;base64,${pm.qr_code_base64}` : null,
+            ticketUrl: pm.ticket_url || null,
+            tipoApi: 'orders'
+          });
+        }
+      }
+    } catch (orderErr) {
+      console.warn('[MercadoPago Orders API fallback para Payments]:', orderErr.message);
+    }
+
+    // 2. Fallback / Alternativa via API de Payments (/v1/payments)
     const mpPayload = {
       transaction_amount: Number(valor),
       description: 'Plano VIP Vitalício - EnfConcursos',
@@ -83,7 +138,8 @@ export default async function handler(req, res) {
       copiaECola: txData?.qr_code || '',
       qrCodeBase64: txData?.qr_code_base64 ? `data:image/png;base64,${txData.qr_code_base64}` : null,
       ticketUrl: txData?.ticket_url || null,
-      expiraEm: mpData.date_of_expiration || null
+      expiraEm: mpData.date_of_expiration || null,
+      tipoApi: 'payments'
     });
   } catch (err) {
     console.error('[API criar-pix exception]:', err);

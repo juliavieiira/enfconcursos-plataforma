@@ -37,25 +37,52 @@ export default async function handler(req, res) {
       return res.status(200).json({ status: 'ok', message: 'Notificação recebida sem payment_id.' });
     }
 
-    // 1. Consulta o pagamento diretamente na API oficial do Mercado Pago para conferência segura
-    const mpRes = await fetch(`https://api.mercadopago.com/v1/payments/${paymentId}`, {
-      headers: {
-        'Authorization': `Bearer ${mpAccessToken}`
-      }
-    });
+    // 1. Consulta o pagamento diretamente na API oficial do Mercado Pago (suporta Payments e Orders)
+    let isApproved = false;
+    let userId = null;
+    let payerEmail = null;
+    let finalId = paymentId;
 
-    if (!mpRes.ok) {
-      console.error(`[Webhook] Falha ao consultar pagamento ${paymentId} no Mercado Pago.`);
-      return res.status(200).json({ status: 'warning', message: 'Pagamento não encontrado na API.' });
+    if (String(paymentId).startsWith('ORD') || eventType === 'order') {
+      try {
+        const orderRes = await fetch(`https://api.mercadopago.com/v1/orders/${paymentId}`, {
+          headers: { 'Authorization': `Bearer ${mpAccessToken}` }
+        });
+        if (orderRes.ok) {
+          const orderData = await orderRes.json();
+          const paymentItem = orderData.transactions?.payments?.[0];
+          isApproved = orderData.status === 'processed' || paymentItem?.status === 'approved';
+          userId = orderData.external_reference;
+          payerEmail = orderData.payer?.email;
+          finalId = paymentItem?.id || orderData.id;
+          console.log(`[Webhook MercadoPago] Order ${paymentId} status: ${orderData.status}`);
+        }
+      } catch (errOrder) {
+        console.warn('[Webhook Order fetch warn]:', errOrder.message);
+      }
     }
 
-    const payment = await mpRes.json();
-    console.log(`[Webhook MercadoPago] Status do Pagamento ${paymentId}: ${payment.status}`);
+    if (!isApproved) {
+      const mpRes = await fetch(`https://api.mercadopago.com/v1/payments/${paymentId}`, {
+        headers: {
+          'Authorization': `Bearer ${mpAccessToken}`
+        }
+      });
 
-    // 2. Se o status for "approved", ativa o Plano VIP no Supabase
-    if (payment.status === 'approved') {
-      const userId = payment.external_reference;
-      const payerEmail = payment.payer?.email;
+      if (mpRes.ok) {
+        const payment = await mpRes.json();
+        console.log(`[Webhook MercadoPago] Status do Pagamento ${paymentId}: ${payment.status}`);
+        if (payment.status === 'approved') {
+          isApproved = true;
+          userId = payment.external_reference;
+          payerEmail = payment.payer?.email;
+          finalId = payment.id;
+        }
+      }
+    }
+
+    // 2. Se o status for aprovado, ativa o Plano VIP no Supabase
+    if (isApproved) {
 
       const supabaseAdmin = createClient(supabaseUrl, supabaseServiceKey);
 
@@ -68,8 +95,8 @@ export default async function handler(req, res) {
           .update({
             plano: 'vip',
             status: 'ativo',
-            gateway_customer_id: String(payment.payer?.id || ''),
-            gateway_subscription_id: String(payment.id),
+            gateway_customer_id: String(payerEmail || ''),
+            gateway_subscription_id: String(finalId),
             data_ultimo_acesso: new Date().toISOString()
           })
           .eq('id', userId);
@@ -87,7 +114,7 @@ export default async function handler(req, res) {
           .update({
             plano: 'vip',
             status: 'ativo',
-            gateway_subscription_id: String(payment.id),
+            gateway_subscription_id: String(finalId),
             data_ultimo_acesso: new Date().toISOString()
           })
           .ilike('email', payerEmail);
@@ -101,14 +128,14 @@ export default async function handler(req, res) {
       return res.status(200).json({
         status: 'success',
         message: 'Pagamento aprovado e plano VIP ativado no banco de dados.',
-        paymentId: payment.id,
+        paymentId: finalId,
         usuarioAtualizado
       });
     }
 
     return res.status(200).json({
       status: 'pending',
-      message: `Pagamento recebido com status: ${payment.status}. Aguardando aprovação.`
+      message: `Pagamento recebido. Aguardando aprovação.`
     });
   } catch (err) {
     console.error('[Webhook Fatal Exception]:', err);
