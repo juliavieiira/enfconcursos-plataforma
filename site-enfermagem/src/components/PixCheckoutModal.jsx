@@ -515,7 +515,7 @@ export const PixCheckoutModal = ({ aberto, aoFechar, valor = 97.00 }) => {
                     {/* Botão de Envio de Comprovante no WhatsApp */}
                     <div style={{ marginTop: '0.85rem', textAlign: 'center' }}>
                       <a
-                        href={`https://wa.me/${import.meta.env.VITE_WHATSAPP_SUPORTE || '5561999999999'}?text=${encodeURIComponent(`Olá! Acabei de realizar o PIX de R$ 97,00 no EnfConcursos. Meu contato cadastrado é: ${contatoAluno || user?.email || 'Aluno'} (Pedido: ${dadosPix?.txid || ''})`)}`}
+                        href={`https://wa.me/${import.meta.env.VITE_WHATSAPP_SUPORTE || '5561999999999'}?text=${encodeURIComponent(`Olá! Acabei de realizar o PIX de R$ 97,00 no Plantão Aprova. Meu contato cadastrado é: ${contatoAluno || user?.email || 'Aluno'} (Pedido: ${dadosPix?.txid || ''})`)}`}
                         target="_blank"
                         rel="noopener noreferrer"
                         style={{

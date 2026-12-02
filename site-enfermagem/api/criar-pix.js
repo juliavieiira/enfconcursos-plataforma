@@ -33,14 +33,14 @@ export default async function handler(req, res) {
   try {
     const { userId, email, nome, valor = 97.00 } = req.body || {};
 
-    const emailAluno = email || `aluno_${Date.now()}@enfconcursos.com.br`;
-    const nomeAluno = nome || 'Aluno EnfConcursos';
+    const emailAluno = email || `aluno_${Date.now()}@plantaoaprova.com.br`;
+    const nomeAluno = nome || 'Aluno Plantão Aprova';
     const partesNome = nomeAluno.trim().split(' ');
     const firstName = partesNome[0] || 'Aluno';
     const lastName = partesNome.slice(1).join(' ') || 'Concurseiro';
 
-    const idempotencyKey = `ENF-${userId || 'ANON'}-${Date.now()}`;
-    const webhookUrl = process.env.VITE_WEBHOOK_URL || `${req.headers.origin || 'https://enfconcursos.com.br'}/api/webhook-mercadopago`;
+    const idempotencyKey = `PA-${userId || 'ANON'}-${Date.now()}`;
+    const webhookUrl = process.env.VITE_WEBHOOK_URL || `${req.headers.origin || 'https://plantaoaprova.com.br'}/api/webhook-mercadopago`;
 
     // 1. Tenta criar via a nova API de Orders (padrão moderno do Mercado Pago)
     try {
@@ -99,7 +99,7 @@ export default async function handler(req, res) {
     // 2. Fallback / Alternativa via API de Payments (/v1/payments)
     const mpPayload = {
       transaction_amount: Number(valor),
-      description: 'Plano VIP Vitalício - EnfConcursos',
+      description: 'Plano VIP Vitalício - Plantão Aprova',
       payment_method_id: 'pix',
       notification_url: webhookUrl,
       external_reference: userId || '',

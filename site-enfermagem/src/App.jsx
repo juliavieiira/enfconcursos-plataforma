@@ -520,7 +520,7 @@ export default function App() {
             }}
           >
             <Stethoscope size={28} color="#0d9488" strokeWidth={2.5} />
-            <span>Enf<span style={{ color: '#0d9488' }}>Concursos</span></span>
+            <span>Plantão <span style={{ color: '#0d9488' }}>Aprova</span></span>
             <span className="brand-badge hide-micro">Prefeituras & SUS</span>
           </a>
 
@@ -2175,7 +2175,7 @@ export default function App() {
           <section className="vip-banner">
             <div>
               <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', color: '#34d399', fontWeight: 700, fontSize: '0.85rem', textTransform: 'uppercase', marginBottom: '0.5rem' }}>
-                <Crown size={18} color="#f59e0b" /> Plano VIP Vitalício EnfConcursos
+                <Crown size={18} color="#f59e0b" /> Plano VIP Vitalício Plantão Aprova
               </div>
               <h2 className="vip-title">Acesso Ilimitado até Conquistar a Sua Posse</h2>
               <p style={{ color: '#cbd5e1', maxWidth: '520px', fontSize: '0.95rem' }}>
@@ -2203,13 +2203,13 @@ export default function App() {
       <footer className="footer">
         <div className="container footer-content">
           <div>
-            <strong style={{ color: '#0f172a' }}>EnfConcursos</strong> — Plataforma especializada em Concursos de Enfermagem para Prefeituras e SUS.
+            <strong style={{ color: '#0f172a' }}>Plantão Aprova</strong> — Plataforma especializada em Concursos de Enfermagem para Prefeituras e SUS.
             <div style={{ marginTop: '0.35rem', fontSize: '0.8rem' }}>
               Questões das bancas: SELECON • FCC • IBAM • VUNESP • Consulpam • AOCP • FGV • Legalle • Avança SP
             </div>
           </div>
           <div>
-            © {CURRENT_YEAR} EnfConcursos. Todos os direitos reservados.
+            © {CURRENT_YEAR} Plantão Aprova. Todos os direitos reservados.
           </div>
         </div>
       </footer>

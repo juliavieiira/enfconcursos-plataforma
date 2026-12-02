@@ -187,7 +187,7 @@ export const AuthProvider = ({ children }) => {
     let whatsappFinal = null;
 
     if (tipoCanal === 'telefone' || (!raw.includes('@') && digitos.length >= 10)) {
-      emailFinal = `tel_${digitos}@aluno.enfconcursos.com.br`;
+      emailFinal = `tel_${digitos}@aluno.plantaoaprova.com.br`;
       const ddd = digitos.slice(0, 2);
       const num = digitos.slice(2);
       whatsappFinal = digitos.length === 11
@@ -227,17 +227,26 @@ export const AuthProvider = ({ children }) => {
   const login = async (identificadorOuEmail, password) => {
     const raw = String(identificadorOuEmail || '').trim();
     const digitos = raw.replace(/\D/g, '');
-    let emailFinal = raw.toLowerCase();
+    const isTelefone = !raw.includes('@') && digitos.length >= 10;
+    let emailFinal = isTelefone ? `tel_${digitos}@aluno.plantaoaprova.com.br` : raw.toLowerCase();
 
-    // Se o usuário digitou um número de telefone/WhatsApp (sem @ e com 10 ou 11 dígitos)
-    if (!raw.includes('@') && digitos.length >= 10) {
-      emailFinal = `tel_${digitos}@aluno.enfconcursos.com.br`;
-    }
-
-    const { data, error } = await supabase.auth.signInWithPassword({
+    let { data, error } = await supabase.auth.signInWithPassword({
       email: emailFinal,
       password
     });
+
+    // Fallback retrocompatível para contas de telefone criadas antes da troca de marca
+    if (error && isTelefone) {
+      const fallbackRes = await supabase.auth.signInWithPassword({
+        email: `tel_${digitos}@aluno.enfconcursos.com.br`,
+        password
+      });
+      if (!fallbackRes.error) {
+        data = fallbackRes.data;
+        error = null;
+      }
+    }
+
     if (error) throw error;
     if (data?.user) {
       setUser(data.user);
@@ -309,7 +318,7 @@ export const AuthProvider = ({ children }) => {
 
   // Bloqueio de segurança anti-fraude: plano só é concedido via webhook oficial de pagamento
   const atualizarPlano = async () => {
-    console.warn('[Segurança EnfConcursos] A elevação manual de plano pelo cliente foi desativada. O status VIP é validado estritamente via confirmação de pagamento oficial.');
+    console.warn('[Segurança Plantão Aprova] A elevação manual de plano pelo cliente foi desativada. O status VIP é validado estritamente via confirmação de pagamento oficial.');
     await recarregarPerfil();
   };
 

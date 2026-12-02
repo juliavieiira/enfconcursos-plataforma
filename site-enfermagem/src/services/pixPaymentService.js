@@ -28,13 +28,13 @@ function emvField(id, val) {
  */
 export function formatarPixCopiaECola({
   chavePix,
-  nomeRecebedor = 'ENFCONCURSOS',
+  nomeRecebedor = 'PLANTAO APROVA',
   cidade = 'BRASILIA',
   valor = 97.00,
   txid
 }) {
   const chaveLimpa = String(chavePix || '').trim();
-  const txidFinal = String(txid || `ENF${Date.now().toString().slice(-8)}`).replace(/[^a-zA-Z0-9]/g, '').slice(0, 25);
+  const txidFinal = String(txid || `PA${Date.now().toString().slice(-8)}`).replace(/[^a-zA-Z0-9]/g, '').slice(0, 25);
   const nomeFinal = nomeRecebedor.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().slice(0, 25);
   const cidadeFinal = cidade.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().slice(0, 15);
 
@@ -67,8 +67,8 @@ export async function gerarCobrancaPix({ user, valor = 97.00, contato }) {
   // 1. Se o token do Mercado Pago estiver configurado, tenta gerar via API oficial
   if (mpAccessToken) {
     try {
-      const emailAluno = user?.email || (contato && contato.includes('@') ? contato : `aluno_${Date.now()}@enfconcursos.com.br`);
-      const nomeAluno = user?.user_metadata?.nome || 'Aluno EnfConcursos';
+      const emailAluno = user?.email || (contato && contato.includes('@') ? contato : `aluno_${Date.now()}@plantaoaprova.com.br`);
+      const nomeAluno = user?.user_metadata?.nome || 'Aluno Plantão Aprova';
 
       const res = await fetch('/api/criar-pix', {
         method: 'POST',
@@ -103,8 +103,8 @@ export async function gerarCobrancaPix({ user, valor = 97.00, contato }) {
   }
 
   // 2. Gerador Dinâmico Oficial de BR Code Padrão Banco Central
-  const chavePixOficial = import.meta.env.VITE_PIX_CHAVE || 'pix@enfconcursos.com.br';
-  const nomeRecebedor = import.meta.env.VITE_PIX_NOME || 'ENFCONCURSOS EDUCACIONAL';
+  const chavePixOficial = import.meta.env.VITE_PIX_CHAVE || 'pix@plantaoaprova.com.br';
+  const nomeRecebedor = import.meta.env.VITE_PIX_NOME || 'PLANTAO APROVA EDUCACIONAL';
   const cidade = import.meta.env.VITE_PIX_CIDADE || 'BRASILIA';
 
   const txid = `VIP${(user?.id || 'TEST').replace(/-/g, '').slice(0, 8).toUpperCase()}${Date.now().toString().slice(-6)}`;

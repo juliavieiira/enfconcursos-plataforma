@@ -140,10 +140,10 @@ export const AuthModal = () => {
 
         const res = await cadastrar(nome.trim(), rawId, senha, isTelefone ? 'telefone' : 'email');
         if (res?.session) {
-          setMensagemSucesso('Conta criada com sucesso! Bem-vindo(a) ao EnfConcursos.');
+          setMensagemSucesso('Conta criada com sucesso! Bem-vindo(a) ao Plantão Aprova.');
           setTimeout(() => fechar(), 1200);
         } else {
-          setMensagemSucesso('Conta criada com sucesso! Bem-vindo(a) ao EnfConcursos.');
+          setMensagemSucesso('Conta criada com sucesso! Bem-vindo(a) ao Plantão Aprova.');
           setTimeout(() => fechar(), 1200);
         }
       } else if (modo === 'login') {
@@ -157,7 +157,7 @@ export const AuthModal = () => {
               throw new Error('Por favor, informe o código de 6 dígitos recebido no seu e-mail.');
             }
             await verificarCodigoOtp(rawId, codigoOtp.trim());
-            setMensagemSucesso('Autenticação concluída com sucesso! Bem-vindo(a) ao EnfConcursos.');
+            setMensagemSucesso('Autenticação concluída com sucesso! Bem-vindo(a) ao Plantão Aprova.');
             setTimeout(() => fechar(), 900);
           } else {
             await enviarLinkMagico(rawId);

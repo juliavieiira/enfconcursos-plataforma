@@ -6,7 +6,7 @@ import { createClient } from '@supabase/supabase-js';
  */
 export default async function handler(req, res) {
   if (req.method === 'GET') {
-    return res.status(200).send('Webhook EnfConcursos Mercado Pago está ativo e operando.');
+    return res.status(200).send('Webhook Plantão Aprova Mercado Pago está ativo e operando.');
   }
 
   if (req.method !== 'POST') {
