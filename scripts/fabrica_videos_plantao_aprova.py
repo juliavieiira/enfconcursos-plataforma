@@ -236,7 +236,8 @@ def fmt_mmss(sec: float) -> str:
 def build_word_timings(display_words: list, boundaries: list, audio_dur: float) -> list:
     """
     Alinha cada palavra exibida na tela com o intervalo (start, end) vindo do WordBoundary.
-    Se alguma palavra for subdividida ou tiver pontuação/sigla, faz interpolação suave garantida.
+    Divide automaticamente chunks compostos emitidos pelo edge-tts (ex: '450 mL', '10 horas', '1 ventilação')
+    em sub-palavras proporcionais e evita falso positivo de substring em palavras curtas ('a', 'o', 'de').
     """
     n = len(display_words)
     if n == 0:
@@ -245,26 +246,52 @@ def build_word_timings(display_words: list, boundaries: list, audio_dur: float) 
         step = audio_dur / n
         return [(i * step, (i + 1) * step) for i in range(n)]
 
+    # 1. Expande quaisquer boundaries com múltiplas palavras separadas por espaço (ex: '450 mL' -> '450', 'mL')
+    expanded = []
+    for b in boundaries:
+        parts = [p for p in b["text"].strip().split() if p]
+        if len(parts) <= 1:
+            expanded.append(b)
+        else:
+            dur = max(0.02, b["end"] - b["start"])
+            # Peso falado aproximado: números/siglas curtas levam pelo menos peso 4
+            weights = [max(4, len(p) * (2 if any(c.isdigit() for c in p) else 1)) for p in parts]
+            total_w = sum(weights)
+            cur = b["start"]
+            for p, w in zip(parts, weights):
+                seg = dur * (w / total_w)
+                expanded.append({
+                    "start": cur,
+                    "end": cur + seg,
+                    "text": p,
+                    "norm": normalize_token(p),
+                })
+                cur += seg
+
     timings = [None] * n
     b_idx = 0
-    nb = len(boundaries)
+    nb = len(expanded)
 
     for i, dw in enumerate(display_words):
         dn = normalize_token(dw)
         matched = False
-        # Procura correspondência nos próximos 4 tokens do boundary
-        for look in range(b_idx, min(nb, b_idx + 5)):
-            bn = boundaries[look]["norm"]
-            if bn and dn and (bn == dn or bn in dn or dn in bn):
-                timings[i] = (boundaries[look]["start"], boundaries[look]["end"])
+        # Procura correspondência nos próximos 3 tokens expandidos
+        for look in range(b_idx, min(nb, b_idx + 4)):
+            bn = expanded[look]["norm"]
+            if not bn or not dn:
+                continue
+            exact = (bn == dn)
+            long_sub = (len(dn) >= 4 and len(bn) >= 4 and (bn in dn or dn in bn))
+            if exact or long_sub:
+                timings[i] = (expanded[look]["start"], expanded[look]["end"])
                 b_idx = look + 1
                 matched = True
                 break
         if not matched and b_idx < nb:
-            timings[i] = (boundaries[b_idx]["start"], boundaries[b_idx]["end"])
+            timings[i] = (expanded[b_idx]["start"], expanded[b_idx]["end"])
             b_idx += 1
 
-    # Preenche quaisquer lacunas interpolando entre vizinhos
+    # Preenche quaisquer lacunas interpolando suavemente entre vizinhos
     for i in range(n):
         if timings[i] is None:
             prev_end = timings[i - 1][1] if i > 0 and timings[i - 1] else 0.0
