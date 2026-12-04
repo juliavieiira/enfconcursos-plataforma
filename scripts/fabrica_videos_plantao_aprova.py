@@ -826,10 +826,10 @@ def gerar_video(
         ding_wav = tmp_dir / "ding.wav"
         full_audio = tmp_dir / "audio_final.m4a"
 
-        # 1. Gancho inicial MAIS ALTO e MARCANTE (tom firme +7Hz, ritmo +4%, volume +35% + golpe de impacto)
+        # 1. Gancho inicial MAIS ALTO e MARCANTE direto ao ponto (sem enrolação)
         asyncio.run(
             synth_tts_with_boundaries(
-                fala_gancho, voice, gancho_mp3, rate="+4%", pitch="+7Hz", volume="+35%"
+                fala_gancho, voice, gancho_mp3, rate="+10%", pitch="+6Hz", volume="+35%"
             )
         )
         # 2. Enunciado em ritmo confortável (+0%) + pausas reais nas vírgulas sincronizadas com o sublinhado
