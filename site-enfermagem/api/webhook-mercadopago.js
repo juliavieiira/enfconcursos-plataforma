@@ -1,23 +1,29 @@
 import { createClient } from '@supabase/supabase-js';
 import {
   PRECO_VIP_OFICIAL,
+  UPSTREAM_TIMEOUT_MS,
+  checkRateLimit,
   verifyMercadoPagoSignature,
   getClientIp,
   isValidEmail,
+  isValidUuid,
   safeReadBody
 } from './_security.js';
 
 /**
- * Webhook Blindado do Mercado Pago para Ativação Automática de Alunos VIP
+ * Webhook Blindado (Triple-Check) do Mercado Pago para Ativação & Estorno Automático VIP
  * Defesas em profundidade:
- * 1. Validação criptográfica HMAC-SHA256 (x-signature) com timingSafeEqual quando MERCADOPAGO_WEBHOOK_SECRET está ativo
- * 2. Reconsulta obrigatória do status real diretamente na API autenticada do Mercado Pago
- * 3. Validação estrita do valor pago (>= PRECO_VIP_OFICIAL) antes de conceder VIP
- * 4. Idempotência para evitar reprocessamento duplicado
- * 5. Registro automático em audit_logs (quando a tabela existir no Supabase)
+ * 1. Rate Limit por IP + limite de payload 16KB + defesa contra Prototype Pollution
+ * 2. Validação criptográfica HMAC-SHA256 (x-signature) conforme SDK oficial MP + Anti-Replay (15 min)
+ * 3. Reconsulta obrigatória na API autenticada do Mercado Pago (com timeout de 10s)
+ * 4. Validação de moeda (BRL), ambiente real (live_mode em produção) e valor pago (>= PRECO_VIP_OFICIAL)
+ * 5. Idempotência + verificação estrita de UUID e linhas afetadas (.select('id'))
+ * 6. Revogação automática de VIP em caso de estorno (refunded) ou contestação (charged_back)
+ * 7. Registro automático em audit_logs
  */
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
 
   if (req.method === 'GET') {
     return res.status(200).send('Webhook Plantão Aprova ativo.');
@@ -27,9 +33,15 @@ export default async function handler(req, res) {
     return res.status(405).json({ error: 'Método não permitido.' });
   }
 
+  const rl = checkRateLimit(req, { limit: 60, windowMs: 60_000, scope: 'webhook' });
+  if (!rl.allowed) {
+    res.setHeader('Retry-After', String(rl.retryAfterSec));
+    return res.status(429).json({ error: 'Rate limit excedido no webhook.' });
+  }
+
   const parsed = safeReadBody(req);
   if (!parsed.ok) {
-    return res.status(400).json({ error: 'Payload JSON inválido.' });
+    return res.status(parsed.status || 400).json({ error: parsed.error || 'Payload JSON inválido.' });
   }
 
   const mpAccessToken = process.env.MERCADOPAGO_ACCESS_TOKEN;
@@ -53,7 +65,7 @@ export default async function handler(req, res) {
       return res.status(200).json({ status: 'ok', message: 'Ping recebido.' });
     }
 
-    // 1. Verificação criptográfica HMAC-SHA256 (x-signature)
+    // 1. Verificação criptográfica HMAC-SHA256 (x-signature) + Anti-Replay
     const sigCheck = verifyMercadoPagoSignature(req, paymentId);
     if (!sigCheck.verified && !sigCheck.skipped) {
       console.warn(`[Webhook BLOQUEADO] Assinatura inválida de IP=${getClientIp(req)} | Motivo: ${sigCheck.reason}`);
@@ -64,62 +76,115 @@ export default async function handler(req, res) {
     }
 
     // 2. Consulta o pagamento diretamente na API oficial do Mercado Pago (Orders e Payments)
-    let isApproved = false;
+    let paymentStatus = 'pending';
     let userId = null;
     let payerEmail = null;
     let finalId = paymentId;
     let paidAmount = 0;
+    let currencyId = 'BRL';
+    let isLiveMode = true;
 
     if (paymentId.startsWith('ORD') || eventType === 'order') {
       try {
         const orderRes = await fetch(`https://api.mercadopago.com/v1/orders/${encodeURIComponent(paymentId)}`, {
-          headers: { Authorization: `Bearer ${mpAccessToken}` }
+          headers: { Authorization: `Bearer ${mpAccessToken}` },
+          signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS)
         });
         if (orderRes.ok) {
           const orderData = await orderRes.json();
           const paymentItem = orderData.transactions?.payments?.[0];
-          isApproved = orderData.status === 'processed' || paymentItem?.status === 'approved';
+          const itemStatus = paymentItem?.status || orderData.status;
+          if (orderData.status === 'processed' || itemStatus === 'approved') {
+            paymentStatus = 'approved';
+          } else if (itemStatus === 'refunded' || itemStatus === 'charged_back' || orderData.status === 'refunded') {
+            paymentStatus = itemStatus === 'charged_back' ? 'charged_back' : 'refunded';
+          }
           userId = orderData.external_reference || null;
           payerEmail = orderData.payer?.email || null;
           finalId = String(paymentItem?.id || orderData.id);
           paidAmount = Number(paymentItem?.amount || orderData.total_amount || 0);
+          currencyId = String(orderData.currency || paymentItem?.currency || 'BRL').toUpperCase();
         }
       } catch (errOrder) {
         console.warn('[Webhook Order fetch warn]:', errOrder.message);
       }
     }
 
-    if (!isApproved) {
+    if (paymentStatus === 'pending') {
       const mpRes = await fetch(`https://api.mercadopago.com/v1/payments/${encodeURIComponent(paymentId)}`, {
-        headers: { Authorization: `Bearer ${mpAccessToken}` }
+        headers: { Authorization: `Bearer ${mpAccessToken}` },
+        signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS)
       });
 
       if (mpRes.ok) {
         const payment = await mpRes.json();
-        if (payment.status === 'approved') {
-          isApproved = true;
-          userId = payment.external_reference || null;
-          payerEmail = payment.payer?.email || null;
-          finalId = String(payment.id);
-          paidAmount = Number(payment.transaction_amount || 0);
-        }
+        paymentStatus = String(payment.status || 'pending');
+        userId = payment.external_reference || null;
+        payerEmail = payment.payer?.email || null;
+        finalId = String(payment.id);
+        paidAmount = Number(payment.transaction_amount || 0);
+        currencyId = String(payment.currency_id || '').toUpperCase();
+        isLiveMode = payment.live_mode !== false;
       }
     }
 
-    // 3. Se aprovado, valida o VALOR PAGO antes de conceder VIP (defesa dupla contra adulteração!)
-    if (isApproved) {
-      const supabaseAdmin = createClient(supabaseUrl, supabaseServiceKey);
+    const supabaseAdmin = createClient(supabaseUrl, supabaseServiceKey);
+
+    // 3. REVOGAÇÃO AUTOMÁTICA EM CASO DE ESTORNO OU CHARGEBACK (fraude financeira bloqueada!)
+    if (paymentStatus === 'refunded' || paymentStatus === 'charged_back') {
+      const { data: revogados } = await supabaseAdmin
+        .from('profiles')
+        .update({
+          plano: 'gratuito',
+          status: 'suspenso_estorno'
+        })
+        .eq('gateway_subscription_id', finalId)
+        .select('id');
+
+      await supabaseAdmin
+        .from('audit_logs')
+        .insert([{
+          evento: 'vip_revogado_estorno',
+          user_id: revogados?.[0]?.id || null,
+          detalhes: {
+            paymentId: finalId,
+            paymentStatus,
+            paidAmount,
+            revogadosCount: revogados?.length || 0
+          }
+        }])
+        .catch(() => {});
+
+      return res.status(200).json({
+        status: 'revoked',
+        paymentId: finalId,
+        reason: paymentStatus
+      });
+    }
+
+    // 4. ATIVAÇÃO VIP: valida live_mode (em prod), moeda BRL e valor >= R$ 97,00!
+    if (paymentStatus === 'approved') {
+      const isProd = process.env.VERCEL_ENV === 'production';
+
+      if (isProd && !isLiveMode) {
+        console.warn(`[Webhook BLOQUEADO - SANDBOX EM PROD] Payment=${finalId}`);
+        return res.status(200).json({ status: 'rejected_sandbox' });
+      }
+
+      if (currencyId !== 'BRL') {
+        console.error(`[Webhook BLOQUEADO - MOEDA INVÁLIDA] Payment=${finalId} Currency=${currencyId}`);
+        return res.status(200).json({ status: 'rejected_currency' });
+      }
 
       if (paidAmount < PRECO_VIP_OFICIAL - 0.01) {
         console.error(
           `[Webhook BLOQUEADO - VALOR INSUFICIENTE] Payment=${finalId} ValorPago=${paidAmount} Esperado>=${PRECO_VIP_OFICIAL}`
         );
-        // Registra tentativa suspeita em audit_logs (best-effort)
         await supabaseAdmin
           .from('audit_logs')
           .insert([{
             evento: 'pagamento_valor_insuficiente',
-            user_id: userId && userId.length > 10 ? userId : null,
+            user_id: isValidUuid(userId) ? userId : null,
             detalhes: { paymentId: finalId, paidAmount, expected: PRECO_VIP_OFICIAL, ip: getClientIp(req) }
           }])
           .catch(() => {});
@@ -130,7 +195,7 @@ export default async function handler(req, res) {
         });
       }
 
-      // 3.1 Idempotência: verifica se este pagamento já foi processado
+      // 4.1 Idempotência: verifica se este pagamento já foi processado
       const { data: jaProcessado } = await supabaseAdmin
         .from('profiles')
         .select('id, plano')
@@ -147,9 +212,9 @@ export default async function handler(req, res) {
       let usuarioAtualizado = false;
       let targetUserId = null;
 
-      // 3.2 Atualiza pelo UUID oficial (external_reference)
-      if (userId && userId.length > 10) {
-        const { error: errId } = await supabaseAdmin
+      // 4.2 Atualiza pelo UUID oficial validado e confirma se realmente atualizou 1 linha (.select('id'))
+      if (isValidUuid(userId)) {
+        const { data: updatedById, error: errId } = await supabaseAdmin
           .from('profiles')
           .update({
             plano: 'vip',
@@ -158,15 +223,16 @@ export default async function handler(req, res) {
             gateway_subscription_id: finalId,
             data_ultimo_acesso: new Date().toISOString()
           })
-          .eq('id', userId);
+          .eq('id', userId.trim())
+          .select('id');
 
-        if (!errId) {
+        if (!errId && updatedById?.length > 0) {
           usuarioAtualizado = true;
-          targetUserId = userId;
+          targetUserId = updatedById[0].id;
         }
       }
 
-      // 3.3 Fallback seguro por e-mail EXATO (sem wildcards ILIKE) caso external_reference não esteja presente
+      // 4.3 Fallback seguro por e-mail EXATO (sem wildcards ILIKE) caso external_reference não exista ou não encontre linha
       if (!usuarioAtualizado && payerEmail && isValidEmail(payerEmail)) {
         const emailExato = payerEmail.trim().toLowerCase();
         const { data: updatedRows, error: errEmail } = await supabaseAdmin
@@ -180,13 +246,13 @@ export default async function handler(req, res) {
           .eq('email', emailExato)
           .select('id');
 
-        if (!errEmail && updatedRows?.length) {
+        if (!errEmail && updatedRows?.length > 0) {
           usuarioAtualizado = true;
           targetUserId = updatedRows[0].id;
         }
       }
 
-      // 3.4 Log de auditoria da ativação VIP (best-effort)
+      // 4.4 Log de auditoria da ativação VIP (best-effort)
       await supabaseAdmin
         .from('audit_logs')
         .insert([{
@@ -195,6 +261,7 @@ export default async function handler(req, res) {
           detalhes: {
             paymentId: finalId,
             paidAmount,
+            currencyId,
             signatureVerified: sigCheck.verified,
             usuarioAtualizado
           }

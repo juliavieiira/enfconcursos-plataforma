@@ -1,4 +1,5 @@
 import {
+  UPSTREAM_TIMEOUT_MS,
   applyStrictCors,
   checkRateLimit,
   getTrustedBaseUrl,
@@ -7,10 +8,10 @@ import {
 } from './_security.js';
 
 /**
- * Endpoint Serverless Blindado: Checkout Seguro de Cartão (até 12x) via Mercado Pago
+ * Endpoint Serverless Blindado (Triple-Check): Checkout Seguro de Cartão (até 12x) via Mercado Pago
  * - Preço fixado exclusivamente no servidor (imune a adulteração via DevTools)
- * - CORS restrito aos domínios oficiais do Plantão Aprova
- * - Rate limit por IP, proteção contra Host Header Injection e validação OWASP
+ * - CORS restrito, limite de payload 16KB, proteção contra Prototype Pollution e Host Injection
+ * - Rate limit por IP real de borda Vercel e timeout de 10s nas chamadas externas
  */
 export default async function handler(req, res) {
   if (!applyStrictCors(req, res)) return;
@@ -31,9 +32,9 @@ export default async function handler(req, res) {
     });
   }
 
-  const parsed = safeReadBody(req);
+  const parsed = safeReadBody(req, { requireJsonContentType: true });
   if (!parsed.ok) {
-    return res.status(400).json({ error: 'Corpo da requisição JSON inválido.' });
+    return res.status(parsed.status || 400).json({ error: parsed.error || 'Requisição inválida.' });
   }
 
   const mpAccessToken = process.env.MERCADOPAGO_ACCESS_TOKEN;
@@ -91,7 +92,8 @@ export default async function handler(req, res) {
         Authorization: `Bearer ${mpAccessToken}`,
         'Content-Type': 'application/json'
       },
-      body: JSON.stringify(preferencePayload)
+      body: JSON.stringify(preferencePayload),
+      signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS)
     });
 
     const mpData = await mpRes.json();
