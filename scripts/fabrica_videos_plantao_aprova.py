@@ -1,23 +1,26 @@
 #!/usr/bin/env python3
 """
-Fábrica Automática de Vídeos Verticais v2.0 (Reels / YouTube Shorts / TikTok)
+Fábrica Automática de Vídeos Verticais v3.0 (Reels / YouTube Shorts / TikTok)
 Plataforma: Plantão Aprova (Enfermagem & SUS — SELECON e FCC)
 
-Melhorias v2.0:
+Melhorias v3.0:
+- Visual limpo e sofisticado no topo (sem barra amarela berrante): "BANCA FCC • ENFERMAGEM"
 - Logo + "PLANTÃO APROVA" 100% centralizados no topo
-- Enunciado e alternativas em fontes bem maiores para leitura fácil no celular
-- Gancho imediato ("80% ERRAM ESSA...") antes de anunciar a banca
-- Chamada para PAUSAR o vídeo e resolver (máxima retenção no algoritmo)
-- Cronômetro + barra de progresso do tempo total do vídeo embaixo (30fps lisos)
+- Sempre 4 alternativas (A, B, C, D) mantendo tamanho grande e nítido das opções
+- Texto do enunciado ainda MAIOR (até 52px Bold em enunciados curtos)
+- Sublinhado + marca-texto SINCRONIZADO EM TEMPO REAL com a voz (WordBoundary)
+- Gancho imediato ("80% erram essa!"), chamada de PAUSA e cronômetro do vídeo embaixo
 """
 
 import argparse
 import asyncio
 import json
 import math
+import re
 import struct
 import subprocess
 import tempfile
+import unicodedata
 import wave
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
@@ -72,10 +75,48 @@ def draw_rounded_rect(draw, xy, radius, fill=None, outline=None, width=1):
     draw.rounded_rectangle(xy, radius=radius, fill=fill, outline=outline, width=width)
 
 
+def normalize_token(s: str) -> str:
+    s = unicodedata.normalize("NFD", s.lower())
+    s = "".join(ch for ch in s if unicodedata.category(ch) != "Mn")
+    return re.sub(r"[^a-z0-9]", "", s)
+
+
+def limitar_para_4_alternativas(questao: dict) -> dict:
+    """Garante exatamente 4 alternativas (A, B, C, D) preservando sempre o gabarito correto."""
+    q = dict(questao)
+    alts = [dict(a) for a in questao.get("alternativas", [])]
+    if len(alts) <= 4:
+        return q
+
+    gab = questao["resposta_correta"]
+    correta = next((a for a in alts if a["id"] == gab), None)
+    erradas = [a for a in alts if a["id"] != gab]
+
+    # Mantém a correta + 3 distratores na ordem original (removendo a última incorreta ou a mais longa)
+    # Remove o distrator mais longo entre os incorretos para deixar a tela ainda mais limpa
+    errada_remover = max(erradas, key=lambda x: len(x.get("texto", "")))
+    mantidas = [a for a in alts if a is not errada_remover][:4]
+    if correta and correta not in mantidas:
+        mantidas[-1] = correta
+
+    letras = ["A", "B", "C", "D"]
+    novo_gab = "A"
+    novas_alts = []
+    for idx, item in enumerate(mantidas):
+        nova_letra = letras[idx]
+        if item["id"] == gab:
+            novo_gab = nova_letra
+        novas_alts.append({"id": nova_letra, "texto": item["texto"]})
+
+    q["alternativas"] = novas_alts
+    q["resposta_correta"] = novo_gab
+    return q
+
+
 def build_background() -> Image.Image:
     """Fundo vertical gradiente verde-esmeralda oficial limpo com ECG sutil."""
     grid = Image.new("RGB", (2, 3))
-    c_top = (2, 36, 29)      # #02241D
+    c_top = (2, 34, 27)      # #02221B
     c_mid = (6, 78, 59)      # #064E3B
     c_bot = (3, 38, 30)      # #03261E
     for x in range(2):
@@ -87,7 +128,6 @@ def build_background() -> Image.Image:
     overlay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     od = ImageDraw.Draw(overlay)
 
-    # Linha sutil de batimento cardíaco (ECG) no topo e base
     for base_y in (92, H - 140):
         pts = [
             (0, base_y), (220, base_y), (245, base_y - 16), (265, base_y + 10),
@@ -96,13 +136,12 @@ def build_background() -> Image.Image:
             (785, base_y - 52), (805, base_y + 34), (825, base_y - 10),
             (850, base_y), (W, base_y),
         ]
-        od.line(pts, fill=(110, 231, 183, 32), width=3)
+        od.line(pts, fill=(110, 231, 183, 30), width=3)
 
     return Image.alpha_composite(bg, overlay).convert("RGB")
 
 
 def generate_sfx_wav(path: Path, kind: str, duration: float = 5.0, sample_rate: int = 44100):
-    """Sintetiza efeitos sonoros limpos em WAV (tic-tac de 5s ou ding de acerto)."""
     total_samples = int(duration * sample_rate)
     samples = [0.0] * total_samples
 
@@ -138,10 +177,25 @@ def generate_sfx_wav(path: Path, kind: str, duration: float = 5.0, sample_rate: 
         wf.writeframes(bytes(raw))
 
 
-async def synth_tts(text: str, voice: str, out_mp3: Path, rate: str = "+20%"):
+async def synth_tts_with_boundaries(text: str, voice: str, out_mp3: Path, rate: str = "+20%"):
+    """Sintetiza áudio MP3 e retorna lista de timestamps exatos de cada palavra (WordBoundary)."""
     import edge_tts
-    comm = edge_tts.Communicate(text=text, voice=voice, rate=rate)
-    await comm.save(str(out_mp3))
+    comm = edge_tts.Communicate(text=text, voice=voice, rate=rate, boundary="WordBoundary")
+    boundaries = []
+    with open(out_mp3, "wb") as f:
+        async for chunk in comm.stream():
+            if chunk["type"] == "audio":
+                f.write(chunk["data"])
+            elif chunk["type"] == "WordBoundary":
+                start_s = chunk["offset"] / 1e7
+                dur_s = chunk["duration"] / 1e7
+                boundaries.append({
+                    "start": start_s,
+                    "end": start_s + dur_s,
+                    "text": chunk["text"],
+                    "norm": normalize_token(chunk["text"]),
+                })
+    return boundaries
 
 
 def get_audio_duration(path: Path) -> float:
@@ -160,8 +214,48 @@ def fmt_mmss(sec: float) -> str:
     return f"{s // 60:02d}:{s % 60:02d}"
 
 
+def build_word_timings(display_words: list, boundaries: list, audio_dur: float) -> list:
+    """
+    Alinha cada palavra exibida na tela com o intervalo (start, end) vindo do WordBoundary.
+    Se alguma palavra for subdividida ou tiver pontuação/sigla, faz interpolação suave garantida.
+    """
+    n = len(display_words)
+    if n == 0:
+        return []
+    if not boundaries:
+        step = audio_dur / n
+        return [(i * step, (i + 1) * step) for i in range(n)]
+
+    timings = [None] * n
+    b_idx = 0
+    nb = len(boundaries)
+
+    for i, dw in enumerate(display_words):
+        dn = normalize_token(dw)
+        matched = False
+        # Procura correspondência nos próximos 4 tokens do boundary
+        for look in range(b_idx, min(nb, b_idx + 5)):
+            bn = boundaries[look]["norm"]
+            if bn and dn and (bn == dn or bn in dn or dn in bn):
+                timings[i] = (boundaries[look]["start"], boundaries[look]["end"])
+                b_idx = look + 1
+                matched = True
+                break
+        if not matched and b_idx < nb:
+            timings[i] = (boundaries[b_idx]["start"], boundaries[b_idx]["end"])
+            b_idx += 1
+
+    # Preenche quaisquer lacunas interpolando entre vizinhos
+    for i in range(n):
+        if timings[i] is None:
+            prev_end = timings[i - 1][1] if i > 0 and timings[i - 1] else 0.0
+            timings[i] = (prev_end, min(audio_dur, prev_end + 0.25))
+
+    return timings
+
+
 def draw_video_progress_bar(img: Image.Image, current_sec: float, total_sec: float):
-    """Desenha cronômetro + barra de progresso total do vídeo na parte inferior (safe zone)."""
+    """Cronômetro + barra de progresso total do vídeo na parte inferior (safe zone)."""
     draw = ImageDraw.Draw(img)
     margin_l = 58
     margin_r = 82
@@ -172,23 +266,20 @@ def draw_video_progress_bar(img: Image.Image, current_sec: float, total_sec: flo
     f_time = load_font(FONT_BOLD, 26)
     f_lbl = load_font(FONT_BOLD, 23)
 
-    # Fundo discreto tipo cápsula escura
     draw_rounded_rect(
         draw,
         (margin_l, y_top, margin_l + bar_w, y_top + 74),
         radius=16,
-        fill=(2, 30, 24),
+        fill=(2, 28, 22),
         outline=(22, 92, 74),
         width=2,
     )
 
-    # Label à esquerda + cronômetro 00:12 / 00:34 à direita
     draw.text((margin_l + 22, y_top + 11), "TEMPO DO VÍDEO", font=f_lbl, fill=(167, 243, 208))
     time_txt = f"{fmt_mmss(current_sec)} / {fmt_mmss(total_sec)}"
     tw, _ = measure_text(draw, time_txt, f_time)
     draw.text((margin_l + bar_w - tw - 22, y_top + 9), time_txt, font=f_time, fill=(253, 230, 138))
 
-    # Trilha e barra de preenchimento suave
     track_x0 = margin_l + 22
     track_x1 = margin_l + bar_w - 22
     track_y0 = y_top + 46
@@ -198,32 +289,113 @@ def draw_video_progress_bar(img: Image.Image, current_sec: float, total_sec: flo
     draw_rounded_rect(draw, (track_x0, track_y0, track_x0 + fill_w, track_y1), radius=7, fill=(110, 231, 183))
 
 
-def render_base_frame(
-    bg_base: Image.Image,
-    logo_img: Image.Image,
-    questao: dict,
-    badge_topo: str,
-    hook_banner: str,
-    explicacao_curta: str,
-    phase: str,
-    timer_remaining: float = 5.0,
-    pulse: float = 0.0,
-) -> Image.Image:
-    """
-    Desenha 1 frame 1080x1920 v2.0:
-    - Marca centralizada no topo
-    - Fontes grandes de alta legibilidade
-    - Zonas seguras de Reels / Shorts / TikTok
-    """
-    img = bg_base.copy()
-    draw = ImageDraw.Draw(img)
+def prepare_layout_metrics(questao: dict):
+    """Pré-calcula quebra de linhas e posições exatas de cada palavra do enunciado."""
+    tmp_img = Image.new("RGB", (W, H))
+    draw = ImageDraw.Draw(tmp_img)
 
     margin_l = 54
     margin_r = 78
-    card_w = W - margin_l - margin_r  # 948px bem amplo e legível
+    card_w = W - margin_l - margin_r  # 948px
+    pad_x = 40
+    inner_w = card_w - pad_x * 2      # 868px
 
-    # 1. TOPO 100% CENTRALIZADO: Logo + PLANTÃO APROVA (y=118)
-    y_top = 118
+    enunciado = questao["enunciado"].strip()
+    if enunciado and enunciado[-1] not in ".?!:":
+        enunciado += ":"
+
+    # Fontes BEM maiores para textos curtos (aproveitando que agora são só 4 alternativas!)
+    if len(enunciado) <= 105:
+        en_size = 52
+    elif len(enunciado) <= 145:
+        en_size = 48
+    elif len(enunciado) <= 190:
+        en_size = 44
+    else:
+        en_size = 39
+
+    f_enun = load_font(FONT_BOLD, en_size)
+    en_lines = wrap_lines(draw, enunciado, f_enun, inner_w)
+    line_h = en_size + 16
+
+    # Mapeia cada palavra individual com sua posição (line_idx, x_offset, width, text)
+    word_boxes = []
+    space_w, _ = measure_text(draw, " ", f_enun)
+    for l_idx, line in enumerate(en_lines):
+        cur_x = 0
+        for w_tok in line.split():
+            ww, wh = measure_text(draw, w_tok, f_enun)
+            word_boxes.append({
+                "line_idx": l_idx,
+                "x": cur_x,
+                "w": ww,
+                "h": wh,
+                "text": w_tok,
+            })
+            cur_x += ww + space_w
+
+    alts = questao.get("alternativas", [])
+    max_alt_len = max((len(a["texto"]) for a in alts), default=20)
+    # Mantém o tamanho grande das alternativas que o usuário aprovou
+    alt_size = 40 if max_alt_len <= 24 else (35 if max_alt_len <= 44 else 29)
+    f_alt = load_font(FONT_BOLD, alt_size)
+
+    alt_layouts = []
+    total_alts_h = 0
+    for a in alts:
+        lines = wrap_lines(draw, a["texto"].strip(), f_alt, inner_w - 132)
+        box_h = max(86, len(lines) * (alt_size + 10) + 32)
+        alt_layouts.append((a, lines, box_h))
+        total_alts_h += box_h + 18
+
+    en_block_h = len(en_lines) * line_h
+    card_top = 318
+    card_h = 26 + 46 + 26 + en_block_h + 28 + total_alts_h + 16
+    card_bottom = min(card_top + card_h, 1385)
+
+    return {
+        "margin_l": margin_l,
+        "margin_r": margin_r,
+        "card_w": card_w,
+        "pad_x": pad_x,
+        "inner_w": inner_w,
+        "card_top": card_top,
+        "card_bottom": card_bottom,
+        "en_size": en_size,
+        "line_h": line_h,
+        "en_lines": en_lines,
+        "word_boxes": word_boxes,
+        "alt_size": alt_size,
+        "alt_layouts": alt_layouts,
+    }
+
+
+def render_frame_v3(
+    bg_base: Image.Image,
+    logo_img: Image.Image,
+    questao: dict,
+    metrics: dict,
+    header_banca: str,
+    badge_card: str,
+    explicacao_curta: str,
+    phase: str,
+    active_word_idx: int = -1,
+    timer_remaining: float = 5.0,
+    pulse: float = 0.0,
+) -> Image.Image:
+    """Renderiza frame v3.0 com topo editorial limpo, 4 alternativas e sublinhado ao vivo."""
+    img = bg_base.copy()
+    draw = ImageDraw.Draw(img)
+
+    margin_l = metrics["margin_l"]
+    card_w = metrics["card_w"]
+    pad_x = metrics["pad_x"]
+    inner_w = metrics["inner_w"]
+    card_top = metrics["card_top"]
+    card_bottom = metrics["card_bottom"]
+
+    # 1. TOPO 100% CENTRALIZADO: Logo + PLANTÃO APROVA (y=114)
+    y_top = 114
     logo_sz = 82
     f_brand = load_font(FONT_BOLD, 48)
     f_sub = load_font(FONT_BOLD, 23)
@@ -249,69 +421,49 @@ def render_base_frame(
     bx = start_x + logo_sz + gap_logo
     draw.text((bx, y_top + 2), "PLANTÃO", font=f_brand, fill=(255, 255, 255))
     draw.text((bx + pw1, y_top + 2), "APROVA", font=f_brand, fill=(110, 231, 183))
-    draw.text((bx, y_top + 56), sub_txt, font=f_sub, fill=(253, 230, 138))
+    draw.text((bx, y_top + 56), sub_txt, font=f_sub, fill=(226, 242, 236))
 
-    # 2. FAIXA DE GANCHO / GABARITO (y=226)
-    y = 226
-    f_badge = load_font(FONT_BOLD, 31)
+    # 2. CABEÇALHO ELEGANTE DA BANCA (substitui o retângulo amarelo feio!) (y=222)
+    y_hdr = 222
+    f_hdr = load_font(FONT_BOLD, 36)
+    if phase == "reveal":
+        hdr_bg = (15, 107, 78)
+        hdr_border = (110, 231, 183)
+        hdr_txt = f"GABARITO OFICIAL • LETRA {questao['resposta_correta']}"
+        hdr_fg = (255, 255, 255)
+    else:
+        hdr_bg = (3, 45, 36)
+        hdr_border = (110, 231, 183)
+        hdr_txt = header_banca
+        hdr_fg = (255, 255, 255)
+
     draw_rounded_rect(
         draw,
-        (margin_l, y, margin_l + card_w, y + 72),
-        radius=16,
-        fill=(245, 158, 11) if phase != "reveal" else (15, 107, 78),
-        outline=(253, 230, 138) if phase != "reveal" else (110, 231, 183),
-        width=3,
+        (margin_l, y_hdr, margin_l + card_w, y_hdr + 74),
+        radius=18,
+        fill=hdr_bg,
+        outline=hdr_border,
+        width=2,
     )
-    banner_txt = hook_banner if phase != "reveal" else f"GABARITO OFICIAL: LETRA {questao['resposta_correta']}!"
-    btw, bth = measure_text(draw, banner_txt, f_badge)
+    # Pequeno acento lateral dourado esquerdo e direito (toque editorial chique!)
+    draw_rounded_rect(draw, (margin_l + 18, y_hdr + 22, margin_l + 26, y_hdr + 52), radius=4, fill=(253, 230, 138))
+    draw_rounded_rect(draw, (margin_l + card_w - 26, y_hdr + 22, margin_l + card_w - 18, y_hdr + 52), radius=4, fill=(253, 230, 138))
+
+    htw, hth = measure_text(draw, hdr_txt, f_hdr)
     draw.text(
-        (margin_l + (card_w - btw) // 2, y + (72 - bth) // 2 - 2),
-        banner_txt,
-        font=f_badge,
-        fill=(24, 24, 27) if phase != "reveal" else (255, 255, 255),
+        (margin_l + (card_w - htw) // 2, y_hdr + (74 - hth) // 2 - 2),
+        hdr_txt,
+        font=f_hdr,
+        fill=hdr_fg,
     )
 
-    # 3. CARTÃO PAPEL DE PROVA PREMIUM COM FONTES MAIORES (y=320)
-    card_top = 320
-    pad_x = 38
-    inner_w = card_w - pad_x * 2
-
-    enunciado = questao["enunciado"].strip()
-    if enunciado and enunciado[-1] not in ".?!:":
-        enunciado += ":"
-
-    # Fontes bem maiores para leitura sem esforço no celular!
-    en_size = 44 if len(enunciado) <= 135 else (40 if len(enunciado) <= 185 else 35)
-    f_meta = load_font(FONT_BOLD, 24)
-    f_enun = load_font(FONT_BOLD, en_size)
-    en_lines = wrap_lines(draw, enunciado, f_enun, inner_w)
-
-    alts = questao.get("alternativas", [])
-    max_alt_len = max((len(a["texto"]) for a in alts), default=20)
-    alt_size = 40 if max_alt_len <= 24 else (34 if max_alt_len <= 44 else 28)
-    f_alt = load_font(FONT_BOLD, alt_size)
-    f_letter = load_font(FONT_BOLD, 32)
-
-    alt_layouts = []
-    total_alts_h = 0
-    for a in alts:
-        lines = wrap_lines(draw, a["texto"].strip(), f_alt, inner_w - 130)
-        box_h = max(84, len(lines) * (alt_size + 10) + 32)
-        alt_layouts.append((a, lines, box_h))
-        total_alts_h += box_h + 16
-
-    en_block_h = len(en_lines) * (en_size + 14)
-    card_h = 26 + 48 + 24 + en_block_h + 26 + total_alts_h + 16
-    card_bottom = min(card_top + card_h, 1385)
-
-    # Sombra do cartão
+    # 3. CARTÃO PAPEL DE PROVA PREMIUM
     draw_rounded_rect(
         draw,
         (margin_l + 6, card_top + 10, margin_l + card_w + 6, card_bottom + 10),
         radius=26,
         fill=(1, 22, 17),
     )
-    # Fundo Papel de Prova (#FFFDF9)
     draw_rounded_rect(
         draw,
         (margin_l, card_top, margin_l + card_w, card_bottom),
@@ -327,19 +479,58 @@ def render_base_frame(
         fill=(6, 78, 59),
     )
 
+    # Sub-etiqueta editorial discreta dentro do cartão
     cy = card_top + 26
-    draw_rounded_rect(draw, (margin_l + pad_x, cy, margin_l + pad_x + inner_w, cy + 48), radius=10, fill=(239, 234, 224))
-    draw.text((margin_l + pad_x + 18, cy + 11), badge_topo, font=f_meta, fill=(6, 78, 59))
+    f_meta = load_font(FONT_BOLD, 24)
+    draw_rounded_rect(draw, (margin_l + pad_x, cy, margin_l + pad_x + inner_w, cy + 46), radius=10, fill=(239, 234, 224))
+    draw.text((margin_l + pad_x + 18, cy + 10), badge_card, font=f_meta, fill=(6, 78, 59))
     cy += 72
 
-    for line in en_lines:
-        draw.text((margin_l + pad_x, cy), line, font=f_enun, fill=(24, 33, 30))
-        cy += en_size + 14
+    # ENUNCIADO COM SUBLINHADO + MARCA-TEXTO AO VIVO NA PALAVRA SENDO LIDA!
+    en_size = metrics["en_size"]
+    line_h = metrics["line_h"]
+    f_enun = load_font(FONT_BOLD, en_size)
+    en_start_y = cy
 
-    cy += 20
+    # Primeiro desenha o marca-texto + sublinhado da palavra ativa (por baixo do texto!)
+    if 0 <= active_word_idx < len(metrics["word_boxes"]):
+        wb = metrics["word_boxes"][active_word_idx]
+        wx0 = margin_l + pad_x + wb["x"]
+        wy0 = en_start_y + wb["line_idx"] * line_h
+        wx1 = wx0 + wb["w"]
+        wy1 = wy0 + en_size + 4
 
+        # Marca-texto suave areia-dourado atrás da palavra atual
+        draw_rounded_rect(
+            draw,
+            (wx0 - 7, wy0 - 3, wx1 + 7, wy1 + 4),
+            radius=8,
+            fill=(253, 236, 178),
+        )
+        # Sublinhado firme verde-esmeralda exatamente abaixo da palavra atual!
+        draw_rounded_rect(
+            draw,
+            (wx0 - 4, wy1 + 1, wx1 + 4, wy1 + 7),
+            radius=3,
+            fill=(6, 78, 59),
+        )
+
+    # Desenha todas as palavras do enunciado com nitidez máxima
+    for idx_w, wb in enumerate(metrics["word_boxes"]):
+        wx = margin_l + pad_x + wb["x"]
+        wy = en_start_y + wb["line_idx"] * line_h
+        color_txt = (4, 52, 43) if idx_w == active_word_idx else (24, 33, 30)
+        draw.text((wx, wy), wb["text"], font=f_enun, fill=color_txt)
+
+    cy = en_start_y + len(metrics["en_lines"]) * line_h + 24
+
+    # 4 ALTERNATIVAS (A, B, C, D) COM LETRAS GRANDES
+    alt_size = metrics["alt_size"]
+    f_alt = load_font(FONT_BOLD, alt_size)
+    f_letter = load_font(FONT_BOLD, 32)
     gab = questao["resposta_correta"]
-    for a, lines, box_h in alt_layouts:
+
+    for a, lines, box_h in metrics["alt_layouts"]:
         is_correct = (a["id"] == gab)
         x0 = margin_l + pad_x
         x1 = margin_l + card_w - pad_x
@@ -395,29 +586,28 @@ def render_base_frame(
             )
             draw.text((x1 - okw - 26, y0 + (box_h - okh) // 2 - 2), ok_txt, font=f_ok, fill=(3, 43, 35))
 
-        cy += box_h + 16
+        cy += box_h + 18
 
-    # 4. ÁREA INTERATIVA INFERIOR (acima da barra de tempo do vídeo em y=1668)
-    action_y = card_bottom + 24
+    # 4. ÁREA INTERATIVA INFERIOR (acima da barra do tempo total em y=1668)
+    action_y = card_bottom + 26
 
     if phase == "question":
-        # Destaque explícito para PAUSAR o vídeo e resolver!
-        f_cta1 = load_font(FONT_BOLD, 33)
-        f_cta2 = load_font(FONT_REG, 25)
+        f_cta1 = load_font(FONT_BOLD, 34)
+        f_cta2 = load_font(FONT_REG, 26)
         draw_rounded_rect(
             draw,
-            (margin_l, action_y, margin_l + card_w, action_y + 118),
+            (margin_l, action_y, margin_l + card_w, action_y + 122),
             radius=20,
-            fill=(4, 52, 43),
-            outline=(253, 230, 138),
-            width=3,
+            fill=(3, 45, 36),
+            outline=(110, 231, 183),
+            width=2,
         )
         t1 = "PAUSA O VÍDEO E RESOLVE!"
-        t2 = "Comenta sua letra antes da resposta aparecer"
+        t2 = "Comenta A, B, C ou D antes da resposta aparecer"
         tw1, _ = measure_text(draw, t1, f_cta1)
         tw2, _ = measure_text(draw, t2, f_cta2)
         draw.text((margin_l + (card_w - tw1) // 2, action_y + 20), t1, font=f_cta1, fill=(253, 230, 138))
-        draw.text((margin_l + (card_w - tw2) // 2, action_y + 68), t2, font=f_cta2, fill=(244, 241, 234))
+        draw.text((margin_l + (card_w - tw2) // 2, action_y + 70), t2, font=f_cta2, fill=(244, 241, 234))
 
     elif phase == "countdown":
         sec_num = max(1, math.ceil(timer_remaining))
@@ -427,18 +617,18 @@ def render_base_frame(
             draw,
             (margin_l, action_y, margin_l + card_w, action_y + 186),
             radius=22,
-            fill=(4, 46, 38),
-            outline=(245, 158, 11),
+            fill=(3, 45, 36),
+            outline=(217, 178, 102),
             width=3,
         )
 
         cx_c = margin_l + 88
         cy_c = action_y + 93
         r_c = 58 + int(4 * abs(math.sin(pulse * math.pi * 2)))
-        draw.ellipse((cx_c - r_c, cy_c - r_c, cx_c + r_c, cy_c + r_c), fill=(245, 158, 11), outline=(254, 243, 199), width=4)
+        draw.ellipse((cx_c - r_c, cy_c - r_c, cx_c + r_c, cy_c + r_c), fill=(253, 230, 138), outline=(255, 253, 249), width=4)
         f_num = load_font(FONT_BOLD, 66)
         nw, nh = measure_text(draw, str(sec_num), f_num)
-        draw.text((cx_c - nw // 2, cy_c - nh // 2 - 4), str(sec_num), font=f_num, fill=(24, 24, 27))
+        draw.text((cx_c - nw // 2, cy_c - nh // 2 - 4), str(sec_num), font=f_num, fill=(3, 43, 35))
 
         tx = margin_l + 174
         f_cd_title = load_font(FONT_BOLD, 33)
@@ -450,15 +640,15 @@ def render_base_frame(
         bar_x1 = margin_l + card_w - 34
         bar_y0 = action_y + 122
         bar_y1 = action_y + 152
-        draw_rounded_rect(draw, (bar_x0, bar_y0, bar_x1, bar_y1), radius=15, fill=(2, 30, 24))
+        draw_rounded_rect(draw, (bar_x0, bar_y0, bar_x1, bar_y1), radius=15, fill=(2, 28, 22))
         fill_w = max(30, int((bar_x1 - bar_x0) * frac))
-        draw_rounded_rect(draw, (bar_x0, bar_y0, bar_x0 + fill_w, bar_y1), radius=15, fill=(245, 158, 11))
+        draw_rounded_rect(draw, (bar_x0, bar_y0, bar_x0 + fill_w, bar_y1), radius=15, fill=(253, 230, 138))
 
     elif phase == "reveal":
         f_exp_title = load_font(FONT_BOLD, 29)
-        f_exp_body = load_font(FONT_BOLD, 29)
+        f_exp_body = load_font(FONT_BOLD, 30)
         exp_lines = wrap_lines(draw, explicacao_curta, f_exp_body, card_w - 64)
-        exp_h = 66 + len(exp_lines) * 38 + 20
+        exp_h = 66 + len(exp_lines) * 40 + 22
         draw_rounded_rect(
             draw,
             (margin_l, action_y, margin_l + card_w, action_y + exp_h),
@@ -471,9 +661,9 @@ def render_base_frame(
         ey = action_y + 58
         for el in exp_lines:
             draw.text((margin_l + 32, ey), el, font=f_exp_body, fill=(24, 33, 30))
-            ey += 38
+            ey += 40
 
-        cta_y = action_y + exp_h + 14
+        cta_y = action_y + exp_h + 16
         if cta_y + 66 <= 1656:
             draw_rounded_rect(
                 draw,
@@ -492,78 +682,105 @@ def render_base_frame(
 
 
 def gerar_video(
-    questao: dict,
+    questao_raw: dict,
     out_mp4: Path,
     out_txt: Path,
     voice_key: str = "masculina",
-    badge_topo: str = "BANCA FCC • PREFEITURA SP • ENFERMAGEM & TÉC.",
-    hook_banner: str = "80% ERRAM ESSA DA BANCA FCC!",
+    header_banca: str = "BANCA FCC • ENFERMAGEM",
+    badge_card: str = "PREFEITURA SP • ENFERMEIRO & TÉC. ENFERMAGEM",
     fala_gancho: str = "",
     fala_explicacao: str = "",
     texto_explicacao: str = "",
     titulo_video: str = "",
 ):
+    questao = limitar_para_4_alternativas(questao_raw)
     voice = VOZES.get(voice_key, VOZES["masculina"])
     alts = questao["alternativas"]
     gab = questao["resposta_correta"]
     gab_texto = next((a["texto"] for a in alts if a["id"] == gab), "")
 
-    # Gancho imediato (0–2s: "80% erram essa!" ANTES da banca!) + chamada de PAUSA!
     if not fala_gancho:
-        fala_gancho = f"Oitenta por cento erram essa questão da banca {questao.get('banca', 'FCC')}!"
+        fala_gancho = f"Oitenta por cento erram essa na banca {questao.get('banca', 'FCC')}!"
 
-    enun_limpo = questao["enunciado"].strip()
-    texto_parte1 = f"{fala_gancho} {enun_limpo}? Pausa o vídeo, resolve e comenta sua letra em cinco segundos!"
+    enun_fala = questao["enunciado"].strip()
+    if enun_fala and enun_fala[-1] not in ".?!:":
+        enun_fala += "?"
+
+    fala_pausa = "Pausa o vídeo, resolve e comenta sua letra em cinco segundos!"
 
     if not fala_explicacao:
         fala_explicacao = f"Tempo! Gabarito letra {gab}, {gab_texto}!"
-    texto_parte2 = f"{fala_explicacao} Acertou? Comenta aqui e treine grátis no link da bio!"
+    texto_revelacao = f"{fala_explicacao} Acertou? Comenta e treine grátis no link da bio!"
 
     if not texto_explicacao:
         texto_explicacao = f"Alternativa {gab}: {gab_texto}. Treine questões reais comentadas no Plantão Aprova."
 
+    metrics = prepare_layout_metrics(questao)
+    display_words = [wb["text"] for wb in metrics["word_boxes"]]
+
     with tempfile.TemporaryDirectory() as tmp:
         tmp_dir = Path(tmp)
-        p1_mp3 = tmp_dir / "part1.mp3"
-        p2_mp3 = tmp_dir / "part2.mp3"
+        gancho_mp3 = tmp_dir / "gancho.mp3"
+        enun_mp3 = tmp_dir / "enun.mp3"
+        pausa_mp3 = tmp_dir / "pausa.mp3"
+        rev_mp3 = tmp_dir / "rev.mp3"
         tictac_wav = tmp_dir / "tictac.wav"
         ding_wav = tmp_dir / "ding.wav"
         full_audio = tmp_dir / "audio_final.m4a"
 
-        asyncio.run(synth_tts(texto_parte1, voice, p1_mp3, rate="+22%"))
-        asyncio.run(synth_tts(texto_parte2, voice, p2_mp3, rate="+20%"))
+        # 1. Sintetiza 4 trechos separados para sincronização EXATA palavra-a-palavra no enunciado!
+        asyncio.run(synth_tts_with_boundaries(fala_gancho, voice, gancho_mp3, rate="+22%"))
+        enun_boundaries = asyncio.run(synth_tts_with_boundaries(enun_fala, voice, enun_mp3, rate="+18%"))
+        asyncio.run(synth_tts_with_boundaries(fala_pausa, voice, pausa_mp3, rate="+22%"))
+        asyncio.run(synth_tts_with_boundaries(texto_revelacao, voice, rev_mp3, rate="+20%"))
 
-        d1 = get_audio_duration(p1_mp3)
+        d_gancho = get_audio_duration(gancho_mp3)
+        d_enun = get_audio_duration(enun_mp3)
+        d_pausa = get_audio_duration(pausa_mp3)
         d_count = 5.0
-        d2 = get_audio_duration(p2_mp3)
-        print(f"Tempos: pergunta={d1:.1f}s | timer={d_count:.1f}s | gabarito={d2:.1f}s")
+        d_rev = get_audio_duration(rev_mp3)
+
+        word_timings = build_word_timings(display_words, enun_boundaries, d_enun)
+
+        t_enun_start = d_gancho + 0.12
+        t_pausa_start = t_enun_start + d_enun + 0.12
+        t_count_start = t_pausa_start + d_pausa + 0.08
+        t_reveal_start = t_count_start + d_count
+        total_dur = t_reveal_start + d_rev + 0.50
+
+        print(
+            f"Tempos v3: gancho={d_gancho:.1f}s | enun={d_enun:.1f}s ({len(enun_boundaries)} words) | "
+            f"pausa={d_pausa:.1f}s | timer=5.0s | rev={d_rev:.1f}s | TOTAL={total_dur:.1f}s"
+        )
 
         generate_sfx_wav(tictac_wav, "tictac", duration=d_count)
         generate_sfx_wav(ding_wav, "ding", duration=1.2)
 
-        t_start_count = d1
-        t_start_reveal = d1 + d_count
-        total_dur = t_start_reveal + d2 + 0.45
-
-        ms_count = int(t_start_count * 1000)
-        ms_reveal = int(t_start_reveal * 1000)
-        ms_part2 = int((t_start_reveal + 0.16) * 1000)
+        ms_enun = int(t_enun_start * 1000)
+        ms_pausa = int(t_pausa_start * 1000)
+        ms_count = int(t_count_start * 1000)
+        ms_ding = int(t_reveal_start * 1000)
+        ms_rev = int((t_reveal_start + 0.16) * 1000)
 
         filter_complex = (
             f"[0:a]aresample=44100,aformat=channel_layouts=stereo[a0];"
-            f"[1:a]aresample=44100,aformat=channel_layouts=stereo,adelay={ms_count}|{ms_count}[a1];"
-            f"[2:a]aresample=44100,aformat=channel_layouts=stereo,volume=0.85,adelay={ms_reveal}|{ms_reveal}[a2];"
-            f"[3:a]aresample=44100,aformat=channel_layouts=stereo,adelay={ms_part2}|{ms_part2}[a3];"
-            f"[a0][a1][a2][a3]amix=inputs=4:duration=longest:dropout_transition=0:normalize=0,alimiter=limit=0.95[aout]"
+            f"[1:a]aresample=44100,aformat=channel_layouts=stereo,adelay={ms_enun}|{ms_enun}[a1];"
+            f"[2:a]aresample=44100,aformat=channel_layouts=stereo,adelay={ms_pausa}|{ms_pausa}[a2];"
+            f"[3:a]aresample=44100,aformat=channel_layouts=stereo,adelay={ms_count}|{ms_count}[a3];"
+            f"[4:a]aresample=44100,aformat=channel_layouts=stereo,volume=0.85,adelay={ms_ding}|{ms_ding}[a4];"
+            f"[5:a]aresample=44100,aformat=channel_layouts=stereo,adelay={ms_rev}|{ms_rev}[a5];"
+            f"[a0][a1][a2][a3][a4][a5]amix=inputs=6:duration=longest:dropout_transition=0:normalize=0,alimiter=limit=0.95[aout]"
         )
 
         subprocess.run(
             [
                 "ffmpeg", "-y", "-loglevel", "error",
-                "-i", str(p1_mp3),
+                "-i", str(gancho_mp3),
+                "-i", str(enun_mp3),
+                "-i", str(pausa_mp3),
                 "-i", str(tictac_wav),
                 "-i", str(ding_wav),
-                "-i", str(p2_mp3),
+                "-i", str(rev_mp3),
                 "-filter_complex", filter_complex,
                 "-map", "[aout]",
                 "-t", f"{total_dur:.2f}",
@@ -576,11 +793,22 @@ def gerar_video(
         bg_base = build_background()
         logo_img = Image.open(LOGO_PATH).convert("RGB").resize((82, 82), Image.LANCZOS)
 
-        base_q = render_base_frame(
-            bg_base, logo_img, questao, badge_topo, hook_banner, texto_explicacao, phase="question"
+        # Pré-renderiza o frame limpo da pergunta (sem palavra ativa) + 1 frame por palavra do enunciado!
+        # Como são só ~15-30 palavras, pré-renderizar leva <0.4s e torna o encoding ultra rápido!
+        base_q_clean = render_frame_v3(
+            bg_base, logo_img, questao, metrics, header_banca, badge_card, texto_explicacao,
+            phase="question", active_word_idx=-1,
         )
-        base_rev = render_base_frame(
-            bg_base, logo_img, questao, badge_topo, hook_banner, texto_explicacao, phase="reveal"
+        word_frames = [
+            render_frame_v3(
+                bg_base, logo_img, questao, metrics, header_banca, badge_card, texto_explicacao,
+                phase="question", active_word_idx=w_i,
+            )
+            for w_i in range(len(display_words))
+        ]
+        base_rev = render_frame_v3(
+            bg_base, logo_img, questao, metrics, header_banca, badge_card, texto_explicacao,
+            phase="reveal", active_word_idx=-1,
         )
 
         out_mp4.parent.mkdir(parents=True, exist_ok=True)
@@ -599,25 +827,38 @@ def gerar_video(
 
         proc = subprocess.Popen(ffmpeg_cmd, stdin=subprocess.PIPE)
         total_frames = int(total_dur * FPS)
-        f_count_start = int(t_start_count * FPS)
-        f_reveal_start = int(t_start_reveal * FPS)
 
         try:
             for f_idx in range(total_frames):
                 now_sec = f_idx / FPS
-                if f_idx < f_count_start:
-                    fr = base_q.copy()
-                elif f_idx < f_reveal_start:
-                    elapsed_cd = (f_idx - f_count_start) / FPS
+
+                if now_sec < t_enun_start:
+                    fr = base_q_clean.copy()
+                elif now_sec < t_pausa_start:
+                    rel_t = now_sec - t_enun_start
+                    active_idx = -1
+                    for w_i, (ws, we) in enumerate(word_timings):
+                        if ws <= rel_t <= we + 0.08:
+                            active_idx = w_i
+                            break
+                    # Se estiver entre duas palavras muito próximas, mantém a última falada
+                    if active_idx == -1:
+                        for w_i, (ws, we) in enumerate(word_timings):
+                            if ws <= rel_t:
+                                active_idx = w_i
+                    fr = word_frames[active_idx].copy() if 0 <= active_idx < len(word_frames) else base_q_clean.copy()
+                elif now_sec < t_count_start:
+                    fr = base_q_clean.copy()
+                elif now_sec < t_reveal_start:
+                    elapsed_cd = now_sec - t_count_start
                     rem = max(0.0, d_count - elapsed_cd)
-                    fr = render_base_frame(
-                        bg_base, logo_img, questao, badge_topo, hook_banner, texto_explicacao,
-                        phase="countdown", timer_remaining=rem, pulse=elapsed_cd,
+                    fr = render_frame_v3(
+                        bg_base, logo_img, questao, metrics, header_banca, badge_card, texto_explicacao,
+                        phase="countdown", active_word_idx=-1, timer_remaining=rem, pulse=elapsed_cd,
                     )
                 else:
                     fr = base_rev.copy()
 
-                # Desenha o cronômetro + barra de progresso total do vídeo em TODOS os frames!
                 draw_video_progress_bar(fr, now_sec, total_dur)
                 proc.stdin.write(fr.tobytes())
 
@@ -629,22 +870,22 @@ def gerar_video(
             if proc.stdin and not proc.stdin.closed:
                 proc.stdin.close()
 
-    titulo = titulo_video or f"80% ERRAM ESSA na banca {questao.get('banca', 'FCC')}! 🚨 Você acerta? #shorts"
+    titulo = titulo_video or f"80% ERRAM ESSA na banca {questao.get('banca', 'FCC')}! 🚨 Enfermagem #shorts"
     legenda = f"""TÍTULO SUGERIDO (YouTube Shorts):
 {titulo}
 
 DESCRIÇÃO / LEGENDA (Instagram Reels, TikTok e YouTube Shorts):
-80% erram essa questão da banca {questao.get('banca', 'FCC')} (Concurso Prefeitura de SP — Enfermeiro e Técnico em Enfermagem)! 🩺🎯
+80% erram essa pegadinha clássica da banca {questao.get('banca', 'FCC')} (Concurso Prefeitura de SP — Enfermeiro e Técnico em Enfermagem)! 🩺🎯
 
-⏸️ PAUSA o vídeo, resolve e comenta sua letra antes do gabarito aparecer! 👇
+⏸️ PAUSA o vídeo, resolve e comenta A, B, C ou D antes do gabarito aparecer! 👇
 
 🔥 Estude SÓ o que cai na sua banca!
 Teste 5 questões comentadas GRÁTIS todo dia pelo celular no link da bio — Plantão Aprova!
 
-#concursoenfermagem #tecnicodeenfermagem #bancafcc #enfermagemconcursos #prefeiturasp #enfermeiro #urgenciaeemergencia #plantaoaprova
+#concursoenfermagem #tecnicodeenfermagem #bancafcc #enfermagemconcursos #prefeiturasp #enfermeiro #insulina #plantaoaprova
 
 TAGS EXTRAS (YouTube Shorts):
-plantao aprova, banca fcc enfermagem, concurso prefeitura sp enfermagem, tecnico de enfermagem fcc, questoes comentadas enfermagem, ecg dor toracica enfermagem, {YOUTUBE_CODE}
+plantao aprova, banca fcc enfermagem, concurso prefeitura sp enfermagem, tecnico de enfermagem fcc, insulina regular nph concurso, questoes comentadas enfermagem, {YOUTUBE_CODE}
 """
     out_txt.write_text(legenda, encoding="utf-8")
 
@@ -658,17 +899,17 @@ plantao aprova, banca fcc enfermagem, concurso prefeitura sp enfermagem, tecnico
         hist.append(questao["id"])
         HIST_PATH.write_text(json.dumps(hist, indent=2, ensure_ascii=False), encoding="utf-8")
 
-    print(f"OK! Vídeo v2 gerado: {out_mp4} ({total_dur:.1f}s) | Legenda: {out_txt}")
+    print(f"OK! Vídeo v3 gerado: {out_mp4} ({total_dur:.1f}s) | Legenda: {out_txt}")
     return total_dur
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Fábrica Automática de Vídeos v2.0 — Plantão Aprova")
+    parser = argparse.ArgumentParser(description="Fábrica Automática de Vídeos v3.0 — Plantão Aprova")
     parser.add_argument("--banca", default="FCC", choices=["FCC", "SELECON"])
-    parser.add_argument("--id", dest="qid", required=True, help="ID da questão (ex: FCC_ENF0002)")
+    parser.add_argument("--id", dest="qid", required=True)
     parser.add_argument("--voz", default="masculina", choices=["masculina", "feminina"])
-    parser.add_argument("--badge", default="BANCA FCC • PREFEITURA SP • ENFERMAGEM & TÉC.")
-    parser.add_argument("--hook", default="80% ERRAM ESSA NA BANCA FCC!")
+    parser.add_argument("--header", default="BANCA FCC • ENFERMAGEM")
+    parser.add_argument("--badge", default="PREFEITURA SP • ENFERMEIRO & TÉC. ENFERMAGEM")
     parser.add_argument("--fala-gancho", default="")
     parser.add_argument("--fala-explicacao", default="")
     parser.add_argument("--texto-explicacao", default="")
@@ -684,16 +925,16 @@ def main():
         raise SystemExit(f"Questão {args.qid} não encontrada em {bank_file}")
 
     out_dir = Path(args.out_dir)
-    out_mp4 = out_dir / f"PlantaoAprova_{alvo['id']}.mp4"
-    out_txt = out_dir / f"PlantaoAprova_{alvo['id']}_LEGENDA.txt"
+    out_mp4 = out_dir / f"PlantaoAprova_{alvo['id']}_v3.mp4"
+    out_txt = out_dir / f"PlantaoAprova_{alvo['id']}_v3_LEGENDA.txt"
 
     gerar_video(
-        questao=alvo,
+        questao_raw=alvo,
         out_mp4=out_mp4,
         out_txt=out_txt,
         voice_key=args.voz,
-        badge_topo=args.badge,
-        hook_banner=args.hook,
+        header_banca=args.header,
+        badge_card=args.badge,
         fala_gancho=args.fala_gancho,
         fala_explicacao=args.fala_explicacao,
         texto_explicacao=args.texto_explicacao,
