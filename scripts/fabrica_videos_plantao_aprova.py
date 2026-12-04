@@ -165,6 +165,14 @@ def generate_sfx_wav(path: Path, kind: str, duration: float = 5.0, sample_rate: 
             decay = math.exp(-t * 4.2)
             val = sum(math.sin(2.0 * math.pi * f * t) * a for f, a in freqs)
             samples[i] = val * attack * decay
+    elif kind == "impact":
+        # Golpe suave de atenção (sub-grave limpo + clique brilhante no segundo 0)
+        for i in range(total_samples):
+            t = i / sample_rate
+            freq = 160.0 * math.exp(-t * 5.0) + 55.0
+            env = math.exp(-t * 11.0)
+            click = math.sin(2.0 * math.pi * 880.0 * t) * math.exp(-t * 45.0) * 0.22
+            samples[i] = (math.sin(2.0 * math.pi * freq * t) * 0.48 * env) + click
 
     with wave.open(str(path), "w") as wf:
         wf.setnchannels(1)
@@ -177,10 +185,17 @@ def generate_sfx_wav(path: Path, kind: str, duration: float = 5.0, sample_rate: 
         wf.writeframes(bytes(raw))
 
 
-async def synth_tts_with_boundaries(text: str, voice: str, out_mp3: Path, rate: str = "+20%"):
+async def synth_tts_with_boundaries(
+    text: str,
+    voice: str,
+    out_mp3: Path,
+    rate: str = "+6%",
+    pitch: str = "+0Hz",
+    volume: str = "+0%",
+):
     """Sintetiza áudio MP3 e retorna lista de timestamps exatos de cada palavra (WordBoundary)."""
     import edge_tts
-    comm = edge_tts.Communicate(text=text, voice=voice, rate=rate, boundary="WordBoundary")
+    comm = edge_tts.Communicate(text=text, voice=voice, rate=rate, pitch=pitch, volume=volume, boundary="WordBoundary")
     boundaries = []
     with open(out_mp3, "wb") as f:
         async for chunk in comm.stream():
@@ -254,21 +269,106 @@ def build_word_timings(display_words: list, boundaries: list, audio_dur: float) 
     return timings
 
 
+def expand_comma_pauses(
+    in_audio: Path,
+    out_audio: Path,
+    display_words: list,
+    word_timings: list,
+    audio_dur: float,
+    extra_pause_s: float = 0.22,
+):
+    """
+    Insere micro-pausas limpas de respiração exatamente nos intervalos das vírgulas/ponto-e-vírgula,
+    preservando a entonação natural da frase inteira e ajustando os tempos de sublinhado em sincronia.
+    """
+    if extra_pause_s <= 0 or not display_words or len(display_words) != len(word_timings):
+        return in_audio, word_timings, audio_dur
+
+    split_points = []  # lista de tuplas (word_idx_after_pause, cut_sec)
+    for i in range(len(display_words) - 1):
+        w = display_words[i].strip()
+        if w.endswith((",", ";", ":")):
+            cur_end = word_timings[i][1]
+            nxt_start = word_timings[i + 1][0]
+            if nxt_start >= cur_end:
+                cut_t = (cur_end + nxt_start) / 2.0
+            else:
+                cut_t = cur_end
+            if 0.05 < cut_t < audio_dur - 0.05:
+                if not split_points or cut_t - split_points[-1][1] > 0.15:
+                    split_points.append((i + 1, cut_t))
+
+    if not split_points:
+        return in_audio, word_timings, audio_dur
+
+    # Monta segmentos de corte intercalados com silêncio limpo via FFmpeg
+    fc_parts = []
+    concat_inputs = []
+    prev_t = 0.0
+    seg_idx = 0
+
+    for idx_sp, (_, cut_t) in enumerate(split_points):
+        fc_parts.append(
+            f"[0:a]aresample=44100,aformat=channel_layouts=mono,"
+            f"atrim=start={prev_t:.4f}:end={cut_t:.4f},asetpts=PTS-STARTPTS,"
+            f"afade=t=in:st=0:d=0.005,afade=t=out:st={max(0.0, cut_t - prev_t - 0.005):.4f}:d=0.005[s{seg_idx}]"
+        )
+        concat_inputs.append(f"[s{seg_idx}]")
+        seg_idx += 1
+
+        fc_parts.append(f"aevalsrc=0:c=mono:s=44100:d={extra_pause_s:.4f}[p{idx_sp}]")
+        concat_inputs.append(f"[p{idx_sp}]")
+        prev_t = cut_t
+
+    fc_parts.append(
+        f"[0:a]aresample=44100,aformat=channel_layouts=mono,"
+        f"atrim=start={prev_t:.4f}:end={audio_dur:.4f},asetpts=PTS-STARTPTS,"
+        f"afade=t=in:st=0:d=0.005[s{seg_idx}]"
+    )
+    concat_inputs.append(f"[s{seg_idx}]")
+
+    fc = (
+        ";".join(fc_parts)
+        + f";{''.join(concat_inputs)}concat=n={len(concat_inputs)}:v=0:a=1[aout]"
+    )
+    subprocess.run(
+        [
+            "ffmpeg", "-y", "-loglevel", "error",
+            "-i", str(in_audio),
+            "-filter_complex", fc,
+            "-map", "[aout]",
+            "-ar", "44100", "-ac", "1",
+            str(out_audio),
+        ],
+        check=True,
+    )
+
+    # Atualiza todos os word_timings somando extra_pause_s após cada ponto de corte
+    shifted = []
+    for i, (ws, we) in enumerate(word_timings):
+        n_before = sum(1 for (w_after, _) in split_points if i >= w_after)
+        shift = n_before * extra_pause_s
+        shifted.append((ws + shift, we + shift))
+
+    new_dur = get_audio_duration(out_audio)
+    return out_audio, shifted, new_dur
+
+
 def draw_video_progress_bar(img: Image.Image, current_sec: float, total_sec: float):
-    """Cronômetro + barra de progresso total do vídeo na parte inferior (safe zone)."""
+    """Cronômetro + barra de progresso total do vídeo na parte inferior."""
     draw = ImageDraw.Draw(img)
-    margin_l = 58
-    margin_r = 82
+    margin_l = 54
+    margin_r = 78
     bar_w = W - margin_l - margin_r
-    y_top = 1668
+    y_top = 1720
 
     frac = max(0.0, min(1.0, current_sec / max(0.01, total_sec)))
-    f_time = load_font(FONT_BOLD, 26)
-    f_lbl = load_font(FONT_BOLD, 23)
+    f_time = load_font(FONT_BOLD, 28)
+    f_lbl = load_font(FONT_BOLD, 24)
 
     draw_rounded_rect(
         draw,
-        (margin_l, y_top, margin_l + bar_w, y_top + 74),
+        (margin_l, y_top, margin_l + bar_w, y_top + 78),
         radius=16,
         fill=(2, 28, 22),
         outline=(22, 92, 74),
@@ -282,43 +382,42 @@ def draw_video_progress_bar(img: Image.Image, current_sec: float, total_sec: flo
 
     track_x0 = margin_l + 22
     track_x1 = margin_l + bar_w - 22
-    track_y0 = y_top + 46
-    track_y1 = y_top + 60
+    track_y0 = y_top + 49
+    track_y1 = y_top + 63
     draw_rounded_rect(draw, (track_x0, track_y0, track_x1, track_y1), radius=7, fill=(6, 56, 44))
     fill_w = max(14, int((track_x1 - track_x0) * frac))
     draw_rounded_rect(draw, (track_x0, track_y0, track_x0 + fill_w, track_y1), radius=7, fill=(110, 231, 183))
 
 
 def prepare_layout_metrics(questao: dict):
-    """Pré-calcula quebra de linhas e posições exatas de cada palavra do enunciado."""
+    """Pré-calcula quebra de linhas e posições exatas de cada palavra aproveitando bem toda a tela vertical."""
     tmp_img = Image.new("RGB", (W, H))
     draw = ImageDraw.Draw(tmp_img)
 
-    margin_l = 54
-    margin_r = 78
-    card_w = W - margin_l - margin_r  # 948px
-    pad_x = 40
+    margin_l = 52
+    margin_r = 76
+    card_w = W - margin_l - margin_r  # 952px
+    pad_x = 42
     inner_w = card_w - pad_x * 2      # 868px
 
     enunciado = questao["enunciado"].strip()
     if enunciado and enunciado[-1] not in ".?!:":
         enunciado += ":"
 
-    # Fontes BEM maiores para textos curtos (aproveitando que agora são só 4 alternativas!)
+    # Enunciado maior e mais respirado aproveitando melhor a tela vertical!
     if len(enunciado) <= 105:
+        en_size = 56
+    elif len(enunciado) <= 155:
         en_size = 52
-    elif len(enunciado) <= 145:
-        en_size = 48
-    elif len(enunciado) <= 190:
-        en_size = 44
+    elif len(enunciado) <= 200:
+        en_size = 46
     else:
-        en_size = 39
+        en_size = 40
 
     f_enun = load_font(FONT_BOLD, en_size)
     en_lines = wrap_lines(draw, enunciado, f_enun, inner_w)
-    line_h = en_size + 16
+    line_h = en_size + 20
 
-    # Mapeia cada palavra individual com sua posição (line_idx, x_offset, width, text)
     word_boxes = []
     space_w, _ = measure_text(draw, " ", f_enun)
     for l_idx, line in enumerate(en_lines):
@@ -336,22 +435,21 @@ def prepare_layout_metrics(questao: dict):
 
     alts = questao.get("alternativas", [])
     max_alt_len = max((len(a["texto"]) for a in alts), default=20)
-    # Mantém o tamanho grande das alternativas que o usuário aprovou
-    alt_size = 40 if max_alt_len <= 24 else (35 if max_alt_len <= 44 else 29)
+    alt_size = 44 if max_alt_len <= 24 else (36 if max_alt_len <= 44 else 30)
     f_alt = load_font(FONT_BOLD, alt_size)
 
     alt_layouts = []
     total_alts_h = 0
     for a in alts:
-        lines = wrap_lines(draw, a["texto"].strip(), f_alt, inner_w - 132)
-        box_h = max(86, len(lines) * (alt_size + 10) + 32)
+        lines = wrap_lines(draw, a["texto"].strip(), f_alt, inner_w - 134)
+        box_h = max(104, len(lines) * (alt_size + 12) + 38)
         alt_layouts.append((a, lines, box_h))
-        total_alts_h += box_h + 18
+        total_alts_h += box_h + 22
 
     en_block_h = len(en_lines) * line_h
     card_top = 318
-    card_h = 26 + 46 + 26 + en_block_h + 28 + total_alts_h + 16
-    card_bottom = min(card_top + card_h, 1385)
+    card_h = 30 + 48 + 30 + en_block_h + 34 + total_alts_h + 20
+    card_bottom = min(card_top + card_h, 1445)
 
     return {
         "margin_l": margin_l,
@@ -584,18 +682,18 @@ def render_frame_v3(
             )
             draw.text((x1 - okw - 26, y0 + (box_h - okh) // 2 - 2), ok_txt, font=f_ok, fill=(3, 43, 35))
 
-        cy += box_h + 18
+        cy += box_h + 22
 
-    # 4. ÁREA INTERATIVA INFERIOR (acima da barra do tempo total em y=1668)
-    action_y = card_bottom + 26
+    # 4. ÁREA INTERATIVA INFERIOR (aproveitando bem o espaço até a barra de tempo em y=1720)
+    action_y = card_bottom + 28
 
     if phase == "question":
-        f_cta1 = load_font(FONT_BOLD, 34)
-        f_cta2 = load_font(FONT_REG, 26)
+        f_cta1 = load_font(FONT_BOLD, 37)
+        f_cta2 = load_font(FONT_REG, 28)
         draw_rounded_rect(
             draw,
-            (margin_l, action_y, margin_l + card_w, action_y + 122),
-            radius=20,
+            (margin_l, action_y, margin_l + card_w, action_y + 146),
+            radius=22,
             fill=(3, 45, 36),
             outline=(110, 231, 183),
             width=2,
@@ -604,8 +702,8 @@ def render_frame_v3(
         t2 = "Comenta A, B, C ou D antes da resposta aparecer"
         tw1, _ = measure_text(draw, t1, f_cta1)
         tw2, _ = measure_text(draw, t2, f_cta2)
-        draw.text((margin_l + (card_w - tw1) // 2, action_y + 20), t1, font=f_cta1, fill=(253, 230, 138))
-        draw.text((margin_l + (card_w - tw2) // 2, action_y + 70), t2, font=f_cta2, fill=(244, 241, 234))
+        draw.text((margin_l + (card_w - tw1) // 2, action_y + 28), t1, font=f_cta1, fill=(253, 230, 138))
+        draw.text((margin_l + (card_w - tw2) // 2, action_y + 84), t2, font=f_cta2, fill=(244, 241, 234))
 
     elif phase == "countdown":
         sec_num = max(1, math.ceil(timer_remaining))
@@ -613,40 +711,40 @@ def render_frame_v3(
 
         draw_rounded_rect(
             draw,
-            (margin_l, action_y, margin_l + card_w, action_y + 186),
+            (margin_l, action_y, margin_l + card_w, action_y + 204),
             radius=22,
             fill=(3, 45, 36),
             outline=(217, 178, 102),
             width=3,
         )
 
-        cx_c = margin_l + 88
-        cy_c = action_y + 93
-        r_c = 58 + int(4 * abs(math.sin(pulse * math.pi * 2)))
+        cx_c = margin_l + 94
+        cy_c = action_y + 102
+        r_c = 62 + int(4 * abs(math.sin(pulse * math.pi * 2)))
         draw.ellipse((cx_c - r_c, cy_c - r_c, cx_c + r_c, cy_c + r_c), fill=(253, 230, 138), outline=(255, 253, 249), width=4)
-        f_num = load_font(FONT_BOLD, 66)
+        f_num = load_font(FONT_BOLD, 70)
         nw, nh = measure_text(draw, str(sec_num), f_num)
         draw.text((cx_c - nw // 2, cy_c - nh // 2 - 4), str(sec_num), font=f_num, fill=(3, 43, 35))
 
-        tx = margin_l + 174
-        f_cd_title = load_font(FONT_BOLD, 33)
-        f_cd_sub = load_font(FONT_REG, 25)
-        draw.text((tx, action_y + 26), "PAUSA OU COMENTA AGORA!", font=f_cd_title, fill=(253, 230, 138))
-        draw.text((tx, action_y + 70), "O gabarito aparece quando zerar...", font=f_cd_sub, fill=(226, 242, 236))
+        tx = margin_l + 184
+        f_cd_title = load_font(FONT_BOLD, 36)
+        f_cd_sub = load_font(FONT_REG, 27)
+        draw.text((tx, action_y + 30), "PAUSA OU COMENTA AGORA!", font=f_cd_title, fill=(253, 230, 138))
+        draw.text((tx, action_y + 78), "O gabarito aparece quando zerar...", font=f_cd_sub, fill=(226, 242, 236))
 
         bar_x0 = tx
         bar_x1 = margin_l + card_w - 34
-        bar_y0 = action_y + 122
-        bar_y1 = action_y + 152
-        draw_rounded_rect(draw, (bar_x0, bar_y0, bar_x1, bar_y1), radius=15, fill=(2, 28, 22))
-        fill_w = max(30, int((bar_x1 - bar_x0) * frac))
-        draw_rounded_rect(draw, (bar_x0, bar_y0, bar_x0 + fill_w, bar_y1), radius=15, fill=(253, 230, 138))
+        bar_y0 = action_y + 134
+        bar_y1 = action_y + 166
+        draw_rounded_rect(draw, (bar_x0, bar_y0, bar_x1, bar_y1), radius=16, fill=(2, 28, 22))
+        fill_w = max(32, int((bar_x1 - bar_x0) * frac))
+        draw_rounded_rect(draw, (bar_x0, bar_y0, bar_x0 + fill_w, bar_y1), radius=16, fill=(253, 230, 138))
 
     elif phase == "reveal":
         f_exp_title = load_font(FONT_BOLD, 29)
         f_exp_body = load_font(FONT_BOLD, 30)
         exp_lines = wrap_lines(draw, explicacao_curta, f_exp_body, card_w - 64)
-        exp_h = 66 + len(exp_lines) * 40 + 22
+        exp_h = 64 + len(exp_lines) * 39 + 20
         draw_rounded_rect(
             draw,
             (margin_l, action_y, margin_l + card_w, action_y + exp_h),
@@ -655,17 +753,17 @@ def render_frame_v3(
             outline=(217, 178, 102),
             width=3,
         )
-        draw.text((margin_l + 32, action_y + 18), "POR QUE ESSA É A CERTA:", font=f_exp_title, fill=(6, 78, 59))
-        ey = action_y + 58
+        draw.text((margin_l + 32, action_y + 16), "POR QUE ESSA É A CERTA:", font=f_exp_title, fill=(6, 78, 59))
+        ey = action_y + 54
         for el in exp_lines:
             draw.text((margin_l + 32, ey), el, font=f_exp_body, fill=(24, 33, 30))
-            ey += 40
+            ey += 39
 
-        cta_y = action_y + exp_h + 16
-        if cta_y + 66 <= 1656:
+        cta_y = action_y + exp_h + 14
+        if cta_y + 62 <= 1708:
             draw_rounded_rect(
                 draw,
-                (margin_l, cta_y, margin_l + card_w, cta_y + 66),
+                (margin_l, cta_y, margin_l + card_w, cta_y + 62),
                 radius=16,
                 fill=(6, 78, 59),
                 outline=(110, 231, 183),
@@ -674,7 +772,7 @@ def render_frame_v3(
             f_cta_end = load_font(FONT_BOLD, 27)
             cta_txt = "5 QUESTÕES GRÁTIS/DIA • LINK NA BIO"
             cw, ch = measure_text(draw, cta_txt, f_cta_end)
-            draw.text((margin_l + (card_w - cw) // 2, cta_y + (66 - ch) // 2 - 2), cta_txt, font=f_cta_end, fill=(253, 230, 138))
+            draw.text((margin_l + (card_w - cw) // 2, cta_y + (62 - ch) // 2 - 2), cta_txt, font=f_cta_end, fill=(253, 230, 138))
 
     return img
 
@@ -719,17 +817,32 @@ def gerar_video(
     with tempfile.TemporaryDirectory() as tmp:
         tmp_dir = Path(tmp)
         gancho_mp3 = tmp_dir / "gancho.mp3"
-        enun_mp3 = tmp_dir / "enun.mp3"
+        enun_raw_mp3 = tmp_dir / "enun_raw.mp3"
+        enun_pausado_wav = tmp_dir / "enun_pausado.wav"
         pausa_mp3 = tmp_dir / "pausa.mp3"
         rev_mp3 = tmp_dir / "rev.mp3"
+        impact_wav = tmp_dir / "impact.wav"
         tictac_wav = tmp_dir / "tictac.wav"
         ding_wav = tmp_dir / "ding.wav"
         full_audio = tmp_dir / "audio_final.m4a"
 
-        # 1. Sintetiza gancho, enunciado (com WordBoundary), CADA alternativa em tom de pergunta, pausa e revelação!
-        asyncio.run(synth_tts_with_boundaries(fala_gancho, voice, gancho_mp3, rate="+22%"))
-        enun_boundaries = asyncio.run(synth_tts_with_boundaries(enun_fala, voice, enun_mp3, rate="+18%"))
+        # 1. Gancho inicial MAIS ALTO e MARCANTE (tom firme +7Hz, ritmo +4%, volume +35% + golpe de impacto)
+        asyncio.run(
+            synth_tts_with_boundaries(
+                fala_gancho, voice, gancho_mp3, rate="+4%", pitch="+7Hz", volume="+35%"
+            )
+        )
+        # 2. Enunciado em ritmo confortável (+0%) + pausas reais nas vírgulas sincronizadas com o sublinhado
+        enun_boundaries = asyncio.run(
+            synth_tts_with_boundaries(enun_fala, voice, enun_raw_mp3, rate="+0%", pitch="+0Hz")
+        )
+        d_enun_raw = get_audio_duration(enun_raw_mp3)
+        raw_timings = build_word_timings(display_words, enun_boundaries, d_enun_raw)
+        enun_audio, word_timings, d_enun = expand_comma_pauses(
+            enun_raw_mp3, enun_pausado_wav, display_words, raw_timings, d_enun_raw, extra_pause_s=0.24
+        )
 
+        # 3. Alternativas em tom claro de pergunta
         alt_mp3s = []
         alt_durs = []
         for idx_a, a in enumerate(alts):
@@ -737,53 +850,58 @@ def gerar_video(
             prefixo = f"Ou letra {a['id']}," if idx_a == len(alts) - 1 else f"Letra {a['id']},"
             fala_a = f"{prefixo} {txt_a}?"
             mp3_a = tmp_dir / f"alt_{idx_a}.mp3"
-            asyncio.run(synth_tts_with_boundaries(fala_a, voice, mp3_a, rate="+18%"))
+            asyncio.run(synth_tts_with_boundaries(fala_a, voice, mp3_a, rate="+10%", pitch="+2Hz"))
             alt_mp3s.append(mp3_a)
             alt_durs.append(get_audio_duration(mp3_a))
 
-        asyncio.run(synth_tts_with_boundaries(fala_pausa, voice, pausa_mp3, rate="+22%"))
-        asyncio.run(synth_tts_with_boundaries(texto_revelacao, voice, rev_mp3, rate="+20%"))
+        asyncio.run(synth_tts_with_boundaries(fala_pausa, voice, pausa_mp3, rate="+14%", pitch="+2Hz"))
+        asyncio.run(synth_tts_with_boundaries(texto_revelacao, voice, rev_mp3, rate="+14%", pitch="+2Hz"))
 
         d_gancho = get_audio_duration(gancho_mp3)
-        d_enun = get_audio_duration(enun_mp3)
         d_pausa = get_audio_duration(pausa_mp3)
         d_count = 5.0
         d_rev = get_audio_duration(rev_mp3)
 
-        word_timings = build_word_timings(display_words, enun_boundaries, d_enun)
-
-        t_enun_start = d_gancho + 0.12
-        t_cur = t_enun_start + d_enun + 0.12
+        t_gancho_start = 0.08
+        t_enun_start = t_gancho_start + d_gancho + 0.28
+        t_cur = t_enun_start + d_enun + 0.20
 
         # Janelas de tempo exatas para cada alternativa A, B, C, D
         alt_windows = []
         for d_a in alt_durs:
             alt_windows.append((t_cur, t_cur + d_a))
-            t_cur += d_a + 0.08
+            t_cur += d_a + 0.14
 
         t_alts_end = t_cur
-        t_pausa_start = t_alts_end + 0.06
-        t_count_start = t_pausa_start + d_pausa + 0.08
+        t_pausa_start = t_alts_end + 0.08
+        t_count_start = t_pausa_start + d_pausa + 0.10
         t_reveal_start = t_count_start + d_count
         total_dur = t_reveal_start + d_rev + 0.50
 
         print(
-            f"Tempos v3.1: gancho={d_gancho:.1f}s | enun={d_enun:.1f}s | alts={sum(alt_durs):.1f}s | "
-            f"pausa={d_pausa:.1f}s | timer=5.0s | rev={d_rev:.1f}s | TOTAL={total_dur:.1f}s"
+            f"Tempos v3.2: gancho={d_gancho:.1f}s | enun={d_enun:.1f}s (bruto {d_enun_raw:.1f}s) | "
+            f"alts={sum(alt_durs):.1f}s | pausa={d_pausa:.1f}s | timer=5.0s | rev={d_rev:.1f}s | TOTAL={total_dur:.1f}s"
         )
 
+        generate_sfx_wav(impact_wav, "impact", duration=0.45)
         generate_sfx_wav(tictac_wav, "tictac", duration=d_count)
         generate_sfx_wav(ding_wav, "ding", duration=1.2)
 
-        # Monta inputs dinâmicos do FFmpeg para mixar tudo perfeitamente sincronizado
-        ffmpeg_inputs = ["-i", str(gancho_mp3), "-i", str(enun_mp3)]
-        delays_ms = [0, int(t_enun_start * 1000)]
-        vols = [1.0, 1.0]
+        # Monta inputs dinâmicos do FFmpeg com destaque marcante no gancho inicial
+        ffmpeg_inputs = ["-i", str(impact_wav), "-i", str(gancho_mp3), "-i", str(enun_audio)]
+        delays_ms = [0, int(t_gancho_start * 1000), int(t_enun_start * 1000)]
+        vols = [0.78, 1.65, 1.18]
+        extra_fx = [
+            "",
+            ",equalizer=f=2400:width_type=q:width=1.2:g=3.5,equalizer=f=180:width_type=q:width=1.0:g=2.0",
+            "",
+        ]
 
         for mp3_a, (as_t, _) in zip(alt_mp3s, alt_windows):
             ffmpeg_inputs.extend(["-i", str(mp3_a)])
             delays_ms.append(int(as_t * 1000))
-            vols.append(1.0)
+            vols.append(1.18)
+            extra_fx.append("")
 
         ffmpeg_inputs.extend([
             "-i", str(pausa_mp3),
@@ -797,18 +915,19 @@ def gerar_video(
             int(t_reveal_start * 1000),
             int((t_reveal_start + 0.16) * 1000),
         ])
-        vols.extend([1.0, 1.0, 0.85, 1.0])
+        vols.extend([1.22, 1.0, 0.90, 1.22])
+        extra_fx.extend(["", "", "", ""])
 
         n_inputs = len(delays_ms)
         fc_parts = []
         mix_labels = []
-        for idx_i, (d_ms, vol) in enumerate(zip(delays_ms, vols)):
+        for idx_i, (d_ms, vol, fx) in enumerate(zip(delays_ms, vols, extra_fx)):
             vol_str = f",volume={vol}" if vol != 1.0 else ""
             delay_str = f",adelay={d_ms}|{d_ms}" if d_ms > 0 else ""
-            fc_parts.append(f"[{idx_i}:a]aresample=44100,aformat=channel_layouts=stereo{vol_str}{delay_str}[a{idx_i}]")
+            fc_parts.append(f"[{idx_i}:a]aresample=44100,aformat=channel_layouts=stereo{fx}{vol_str}{delay_str}[a{idx_i}]")
             mix_labels.append(f"[a{idx_i}]")
 
-        filter_complex = ";".join(fc_parts) + f";{''.join(mix_labels)}amix=inputs={n_inputs}:duration=longest:dropout_transition=0:normalize=0,alimiter=limit=0.95[aout]"
+        filter_complex = ";".join(fc_parts) + f";{''.join(mix_labels)}amix=inputs={n_inputs}:duration=longest:dropout_transition=0:normalize=0,alimiter=limit=0.96[aout]"
 
         subprocess.run(
             [
@@ -943,12 +1062,12 @@ plantao aprova, banca fcc enfermagem, concurso prefeitura sp enfermagem, tecnico
         hist.append(questao["id"])
         HIST_PATH.write_text(json.dumps(hist, indent=2, ensure_ascii=False), encoding="utf-8")
 
-    print(f"OK! Vídeo v3 gerado: {out_mp4} ({total_dur:.1f}s) | Legenda: {out_txt}")
+    print(f"OK! Vídeo v3.2 gerado: {out_mp4} ({total_dur:.1f}s) | Legenda: {out_txt}")
     return total_dur
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Fábrica Automática de Vídeos v3.0 — Plantão Aprova")
+    parser = argparse.ArgumentParser(description="Fábrica Automática de Vídeos v3.2 — Plantão Aprova")
     parser.add_argument("--banca", default="FCC", choices=["FCC", "SELECON"])
     parser.add_argument("--id", dest="qid", required=True)
     parser.add_argument("--voz", default="masculina", choices=["masculina", "feminina"])
@@ -958,6 +1077,7 @@ def main():
     parser.add_argument("--fala-explicacao", default="")
     parser.add_argument("--texto-explicacao", default="")
     parser.add_argument("--titulo", default="")
+    parser.add_argument("--suffix", default="v32")
     parser.add_argument("--out-dir", default=str(ROOT_DIR / "scratch" / "videos"))
     args = parser.parse_args()
 
@@ -969,8 +1089,9 @@ def main():
         raise SystemExit(f"Questão {args.qid} não encontrada em {bank_file}")
 
     out_dir = Path(args.out_dir)
-    out_mp4 = out_dir / f"PlantaoAprova_{alvo['id']}_v3.mp4"
-    out_txt = out_dir / f"PlantaoAprova_{alvo['id']}_v3_LEGENDA.txt"
+    suf = f"_{args.suffix}" if args.suffix else ""
+    out_mp4 = out_dir / f"PlantaoAprova_{alvo['id']}{suf}.mp4"
+    out_txt = out_dir / f"PlantaoAprova_{alvo['id']}{suf}_LEGENDA.txt"
 
     gerar_video(
         questao_raw=alvo,
