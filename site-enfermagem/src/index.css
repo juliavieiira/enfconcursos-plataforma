@@ -2,41 +2,46 @@
   --font-heading: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   --font-body: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
 
-  /* Color Palette: Clinical Teal & Deep Slate */
-  --primary: #0d9488;
-  --primary-hover: #0f766e;
-  --primary-light: #ccfbf1;
-  --primary-dark: #115e59;
+  /* Paleta Autoral: Plantão Aprova — Papel de Prova Premium & Esmeralda Floresta */
+  --primary: #064e3b;
+  --primary-hover: #04392b;
+  --primary-light: #e2f2ec;
+  --primary-dark: #032c22;
 
-  --accent: #2563eb;
-  --accent-light: #dbeafe;
+  --gold: #c98a1e;
+  --gold-soft: #fcf5e4;
+  --gold-border: #d9b266;
 
-  --success: #10b981;
-  --success-bg: #ecfdf5;
-  --success-border: #a7f3d0;
+  --accent: #1d4e5f;
+  --accent-light: #e4eff3;
 
-  --error: #ef4444;
-  --error-bg: #fef2f2;
-  --error-border: #fecaca;
+  --success: #0f6b4e;
+  --success-bg: #ebf7f2;
+  --success-border: #8dcdb1;
 
-  --warning: #f59e0b;
-  --warning-bg: #fffbeb;
+  --error: #b83b2e;
+  --error-bg: #fdf2f0;
+  --error-border: #e6b0a8;
 
-  --bg-main: #f8fafc;
-  --bg-card: #ffffff;
-  --bg-alt: #f1f5f9;
+  --warning: #c98a1e;
+  --warning-bg: #fcf6e8;
 
-  --text-main: #0f172a;
-  --text-muted: #475569;
-  --text-light: #94a3b8;
+  /* Superfícies Quentes de Papel (Conforto Visual Prolongado) */
+  --bg-main: #f4f1ea;
+  --bg-card: #fffdf9;
+  --bg-alt: #ece7dc;
 
-  --border: #e2e8f0;
-  --border-focus: #0d9488;
+  --text-main: #18211e;
+  --text-muted: #515e59;
+  --text-light: #87938e;
 
-  --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.05);
-  --shadow-md: 0 4px 6px -1px rgb(0 0 0 / 0.07), 0 2px 4px -2px rgb(0 0 0 / 0.07);
-  --shadow-lg: 0 10px 15px -3px rgb(0 0 0 / 0.08), 0 4px 6px -4px rgb(0 0 0 / 0.08);
-  --shadow-xl: 0 20px 25px -5px rgb(0 0 0 / 0.1), 0 8px 10px -6px rgb(0 0 0 / 0.1);
+  --border: #dfd8ca;
+  --border-focus: #064e3b;
+
+  --shadow-sm: 0 1px 3px 0 rgb(24 33 30 / 0.05);
+  --shadow-md: 0 6px 16px -4px rgb(24 33 30 / 0.08), 0 2px 6px -2px rgb(24 33 30 / 0.05);
+  --shadow-lg: 0 12px 24px -6px rgb(24 33 30 / 0.1), 0 4px 10px -4px rgb(24 33 30 / 0.06);
+  --shadow-xl: 0 22px 34px -8px rgb(4 43 35 / 0.2), 0 8px 14px -6px rgb(4 43 35 / 0.12);
 
   --radius-sm: 6px;
   --radius-md: 10px;

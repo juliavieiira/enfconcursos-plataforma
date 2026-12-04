@@ -12,7 +12,6 @@ import {
   gerarSimuladoSupabase
 } from './services/questoesService';
 import {
-  Stethoscope,
   BookOpen,
   Timer,
   Award,
@@ -519,8 +518,18 @@ export default function App() {
               setActiveTab('questoes');
             }}
           >
-            <Stethoscope size={28} color="#0d9488" strokeWidth={2.5} />
-            <span>Plantão <span style={{ color: '#0d9488' }}>Aprova</span></span>
+            <img
+              src="/logo-icone.png"
+              alt="Plantão Aprova"
+              style={{
+                width: '34px',
+                height: '34px',
+                borderRadius: '8px',
+                objectFit: 'cover',
+                border: '1px solid rgba(253, 230, 138, 0.35)'
+              }}
+            />
+            <span>Plantão <span style={{ color: '#6ee7b7' }}>Aprova</span></span>
             <span className="brand-badge hide-micro">Prefeituras & SUS</span>
           </a>
 
@@ -569,7 +578,7 @@ export default function App() {
             {/* Filtros de Pesquisa */}
             <div className="filter-card">
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.5rem' }}>
-                <Filter size={18} color="#0d9488" />
+                <Filter size={18} color="#064e3b" />
                 <h3 style={{ fontSize: '1.05rem' }}>Filtros de Estudo Direcionado</h3>
               </div>
 
@@ -818,10 +827,10 @@ export default function App() {
 
                   return (
                     <div className="individual-question-wrapper animate-fade-in" key={q.id}>
-                      <article className="question-card" style={{ marginBottom: '1.25rem', borderTop: '3px solid #0d9488' }}>
+                      <article className="question-card" style={{ marginBottom: '1.25rem', borderTop: '3px solid #064e3b' }}>
                         <div className="question-meta" style={{ justifyContent: 'space-between', display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '0.6rem' }}>
                           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.45rem', alignItems: 'center' }}>
-                            <span className="badge" style={{ background: '#0f172a', color: '#38bdf8', fontWeight: 800 }}>
+                            <span className="badge" style={{ background: '#032b23', color: '#fde68a', fontWeight: 800 }}>
                               {q.id}
                             </span>
                             <span className="badge badge-banca">{q.banca}</span>
@@ -831,7 +840,7 @@ export default function App() {
                           </div>
 
                           <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
-                            <span style={{ fontSize: '0.84rem', color: '#0f766e', fontWeight: 700, background: '#ccfbf1', padding: '0.25rem 0.65rem', borderRadius: '1rem' }}>
+                            <span style={{ fontSize: '0.82rem', color: '#064e3b', fontWeight: 700, background: '#efeae0', border: '1px solid #d9d1c2', padding: '0.25rem 0.68rem', borderRadius: '0.5rem' }}>
                               Questão {safeIndex + 1} de {totalFiltradas.toLocaleString('pt-BR')} ({pctProgresso}%)
                             </span>
                             <form onSubmit={handlePuloSubmit} style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>
@@ -841,11 +850,11 @@ export default function App() {
                                 max={totalFiltradas}
                                 placeholder="Nº"
                                 title="Pular para o número da questão"
-                                style={{ width: '58px', padding: '0.2rem 0.4rem', fontSize: '0.78rem', border: '1px solid #cbd5e1', borderRadius: '4px', textAlign: 'center' }}
+                                style={{ width: '58px', padding: '0.22rem 0.4rem', fontSize: '0.78rem', border: '1px solid #d5cdbd', background: '#faf7f0', borderRadius: '5px', textAlign: 'center' }}
                                 value={puloInput}
                                 onChange={e => setPuloInput(e.target.value)}
                               />
-                              <button type="submit" style={{ padding: '0.2rem 0.5rem', fontSize: '0.75rem', background: '#0d9488', color: '#fff', border: 'none', borderRadius: '4px', cursor: 'pointer', fontWeight: 700 }}>
+                              <button type="submit" style={{ padding: '0.24rem 0.55rem', fontSize: '0.75rem', background: '#064e3b', color: '#fff', border: 'none', borderRadius: '5px', cursor: 'pointer', fontWeight: 700 }}>
                                 Ir
                               </button>
                             </form>
@@ -870,7 +879,6 @@ export default function App() {
                                 className={altClass}
                                 onClick={() => selecionarOpcaoQuestao(q.id, alt.id)}
                                 disabled={confirmada}
-                                style={{ padding: '0.95rem 1.15rem' }}
                               >
                                 <span className="alt-letter">{alt.id}</span>
                                 <span style={{ flex: 1, fontSize: '0.98rem' }}>{alt.texto}</span>
@@ -894,7 +902,7 @@ export default function App() {
                                   onClick={abrirModalUpgrade}
                                   style={{
                                     padding: '0.85rem 1.75rem',
-                                    background: '#d97706',
+                                    background: 'linear-gradient(135deg, #d97706 0%, #b45309 100%)',
                                     fontSize: '0.98rem',
                                     boxShadow: '0 4px 14px rgba(217, 119, 6, 0.35)',
                                     display: 'inline-flex',
@@ -913,12 +921,12 @@ export default function App() {
                                   onClick={() => confirmarResposta(q)}
                                   disabled={!resp?.selecionada}
                                   style={{
-                                    padding: '0.9rem 2.5rem',
-                                    fontSize: '1.05rem',
+                                    padding: '0.9rem 2.4rem',
+                                    fontSize: '1.02rem',
                                     fontWeight: 700,
-                                    background: resp?.selecionada ? '#0d9488' : '#94a3b8',
+                                    background: resp?.selecionada ? '#064e3b' : '#b7b0a0',
                                     cursor: resp?.selecionada ? 'pointer' : 'not-allowed',
-                                    boxShadow: resp?.selecionada ? '0 4px 14px rgba(13, 148, 136, 0.3)' : 'none',
+                                    boxShadow: resp?.selecionada ? '0 4px 14px rgba(6, 78, 59, 0.28)' : 'none',
                                     display: 'inline-flex',
                                     alignItems: 'center',
                                     gap: '0.5rem'
@@ -936,36 +944,37 @@ export default function App() {
                               justifyContent: 'space-between',
                               flexWrap: 'wrap',
                               gap: '1rem',
-                              background: acertou ? '#f0fdf4' : '#fef2f2',
-                              border: `2px solid ${acertou ? '#4ade80' : '#f87171'}`,
+                              background: acertou ? '#ebf7f2' : '#fdf2f0',
+                              border: `1.5px solid ${acertou ? '#8dcdb1' : '#e6b0a8'}`,
+                              borderLeft: `5px solid ${acertou ? '#0f6b4e' : '#b83b2e'}`,
                               padding: '1.15rem 1.4rem',
-                              borderRadius: '0.85rem'
+                              borderRadius: '0.8rem'
                             }}>
                               <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem' }}>
                                 {acertou ? (
                                   <>
-                                    <div style={{ width: '42px', height: '42px', borderRadius: '50%', background: '#dcfce7', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                                      <CheckCircle2 size={26} color="#16a34a" />
+                                    <div style={{ width: '42px', height: '42px', borderRadius: '10px', background: '#d4efe3', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                                      <CheckCircle2 size={24} color="#0f6b4e" />
                                     </div>
                                     <div>
-                                      <div style={{ fontWeight: 800, fontSize: '1.1rem', color: '#15803d' }}>
-                                        🎉 Parabéns! Resposta Correta!
+                                      <div style={{ fontWeight: 800, fontSize: '1.08rem', color: '#094532' }}>
+                                        Resposta Correta!
                                       </div>
-                                      <div style={{ fontSize: '0.9rem', color: '#166534' }}>
+                                      <div style={{ fontSize: '0.9rem', color: '#145540' }}>
                                         Você marcou a <strong>Alternativa {q.resposta_correta}</strong>. Confira a fundamentação completa abaixo.
                                       </div>
                                     </div>
                                   </>
                                 ) : (
                                   <>
-                                    <div style={{ width: '42px', height: '42px', borderRadius: '50%', background: '#fee2e2', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                                      <XCircle size={26} color="#dc2626" />
+                                    <div style={{ width: '42px', height: '42px', borderRadius: '10px', background: '#f8dfdb', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                                      <XCircle size={24} color="#b83b2e" />
                                     </div>
                                     <div>
-                                      <div style={{ fontWeight: 800, fontSize: '1.1rem', color: '#b91c1c' }}>
-                                        ✕ Resposta Incorreta!
+                                      <div style={{ fontWeight: 800, fontSize: '1.08rem', color: '#8f2d23' }}>
+                                        Resposta Incorreta
                                       </div>
-                                      <div style={{ fontSize: '0.9rem', color: '#991b1b' }}>
+                                      <div style={{ fontSize: '0.9rem', color: '#7d261d' }}>
                                         Sua marcação foi [{resp?.selecionada}]. O gabarito oficial é a <strong>Alternativa {q.resposta_correta}</strong>.
                                       </div>
                                     </div>
@@ -980,23 +989,23 @@ export default function App() {
                                     className="btn-primary btn-next-pulse"
                                     onClick={irParaProxima}
                                     style={{
-                                      padding: '0.85rem 2rem',
-                                      fontSize: '1.05rem',
+                                      padding: '0.85rem 1.9rem',
+                                      fontSize: '1rem',
                                       fontWeight: 800,
-                                      background: '#0d9488',
+                                      background: '#064e3b',
                                       display: 'inline-flex',
                                       alignItems: 'center',
                                       gap: '0.5rem',
                                       borderRadius: '0.6rem',
-                                      boxShadow: '0 6px 18px rgba(13, 148, 136, 0.35)'
+                                      boxShadow: '0 6px 18px rgba(6, 78, 59, 0.28)'
                                     }}
                                   >
                                     <span>Próxima Questão</span>
                                     <ChevronRight size={20} />
                                   </button>
                                 ) : (
-                                  <span style={{ fontWeight: 800, color: '#0d9488', fontSize: '0.95rem' }}>
-                                    🎉 Você concluiu a última questão deste filtro!
+                                  <span style={{ fontWeight: 800, color: '#064e3b', fontSize: '0.95rem' }}>
+                                    Você concluiu a última questão deste filtro!
                                   </span>
                                 )}
                               </div>
@@ -1009,7 +1018,7 @@ export default function App() {
                           <div className="comment-box animate-fade-in" style={{ marginTop: '1.5rem' }}>
                             <div className="comment-section-correct">
                               <div className="comment-title-correct">
-                                <CheckCircle2 size={18} color="#166534" />
+                                <CheckCircle2 size={18} color="#0f6b4e" />
                                 <span>Gabarito Oficial: Alternativa {q.resposta_correta} (Fundamentação Legal / Técnica)</span>
                               </div>
                               <p className="comment-text-correct">
@@ -1020,7 +1029,7 @@ export default function App() {
                             {q.analise_distratores && q.analise_distratores.length > 0 && (
                               <div className="comment-section-wrong">
                                 <div className="comment-title-wrong">
-                                  <XCircle size={17} color="#dc2626" />
+                                  <XCircle size={17} color="#b83b2e" />
                                   <span>Análise dos Distratores (Por que as outras alternativas estão incorretas):</span>
                                 </div>
                                 <div className="distratores-list">

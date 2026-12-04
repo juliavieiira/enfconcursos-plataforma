@@ -66,7 +66,7 @@ export const UserHeaderMenu = ({ totalQuestoes = 0 }) => {
           className="btn-header-vip-cta"
           onClick={abrirModalUpgrade}
         >
-          <Crown size={15} color="#f59e0b" />
+          <Crown size={15} color="#78350f" />
           <span>Acesso VIP</span>
         </button>
       </div>
