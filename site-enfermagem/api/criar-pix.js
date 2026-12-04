@@ -1,49 +1,56 @@
+import {
+  applyStrictCors,
+  checkRateLimit,
+  sanitizeCheckoutInput
+} from './_security.js';
+
 /**
- * Endpoint Serverless: Criação de Pagamento PIX via Mercado Pago
- * Compatível com Vercel, Netlify e servidores Node.js.
+ * Endpoint Serverless Blindado: Criação de Pagamento PIX via Mercado Pago
+ * - Preço fixado exclusivamente no servidor (imune a adulteração via DevTools)
+ * - CORS restrito aos domínios oficiais do Plantão Aprova
+ * - Rate limit por IP e validação OWASP de entrada
  */
 export default async function handler(req, res) {
-  // CORS Headers
-  res.setHeader('Access-Control-Allow-Credentials', true);
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET,OPTIONS,PATCH,DELETE,POST,PUT');
-  res.setHeader(
-    'Access-Control-Allow-Headers',
-    'X-CSRF-Token, X-Requested-With, Accept, Accept-Version, Content-Length, Content-MD5, Content-Type, Date, X-Api-Version'
-  );
+  if (!applyStrictCors(req, res)) return;
 
   if (req.method === 'OPTIONS') {
-    res.status(200).end();
-    return;
+    return res.status(200).end();
   }
 
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Método não permitido. Utilize POST.' });
   }
 
-  const mpAccessToken = process.env.MERCADOPAGO_ACCESS_TOKEN || process.env.VITE_MERCADOPAGO_ACCESS_TOKEN;
+  const rl = checkRateLimit(req, { limit: 8, windowMs: 60_000, scope: 'pix' });
+  if (!rl.allowed) {
+    res.setHeader('Retry-After', String(rl.retryAfterSec));
+    return res.status(429).json({
+      error: 'Muitas tentativas seguidas. Aguarde alguns segundos e tente novamente.'
+    });
+  }
+
+  const mpAccessToken = process.env.MERCADOPAGO_ACCESS_TOKEN;
 
   if (!mpAccessToken) {
+    console.error('[criar-pix] MERCADOPAGO_ACCESS_TOKEN ausente no servidor.');
     return res.status(500).json({
-      error: 'MERCADOPAGO_ACCESS_TOKEN não configurado no servidor.',
-      ajuda: 'Adicione MERCADOPAGO_ACCESS_TOKEN no arquivo .env ou no painel da sua hospedagem.'
+      error: 'Serviço de pagamento PIX temporariamente indisponível.'
     });
   }
 
   try {
-    const { userId, email, nome, valor = 97.00 } = req.body || {};
-
-    const emailAluno = email || `aluno_${Date.now()}@plantaoaprova.com.br`;
-    const nomeAluno = nome || 'Aluno Plantão Aprova';
-    const partesNome = nomeAluno.trim().split(' ');
-    const firstName = partesNome[0] || 'Aluno';
-    const lastName = partesNome.slice(1).join(' ') || 'Concurseiro';
+    // IGNORA qualquer preço vindo do cliente — usa SEMPRE PRECO_VIP_OFICIAL (R$ 97,00)
+    const { userId, email, firstName, lastName, valor } = sanitizeCheckoutInput(req.body);
 
     const idempotencyKey = `PA-${userId || 'ANON'}-${Date.now()}`;
-    const baseUrl = req.headers.origin || (req.headers.host ? `https://${req.headers.host}` : 'https://plantaoaprova.com.br');
-    const webhookUrl = process.env.WEBHOOK_URL || process.env.VITE_WEBHOOK_URL || `${baseUrl}/api/webhook-mercadopago`;
+    const baseUrl =
+      req.headers.origin ||
+      (req.headers.host ? `https://${req.headers.host}` : 'https://plantao-aprova.vercel.app');
+    const webhookUrl =
+      process.env.WEBHOOK_URL ||
+      `${baseUrl}/api/webhook-mercadopago`;
 
-    // 1. Tenta criar via a nova API de Orders (padrão moderno do Mercado Pago)
+    // 1. Tenta criar via API moderna de Orders (/v1/orders)
     try {
       const orderPayload = {
         type: 'online',
@@ -62,14 +69,14 @@ export default async function handler(req, res) {
           ]
         },
         payer: {
-          email: emailAluno
+          email
         }
       };
 
       const orderRes = await fetch('https://api.mercadopago.com/v1/orders', {
         method: 'POST',
         headers: {
-          'Authorization': `Bearer ${mpAccessToken}`,
+          Authorization: `Bearer ${mpAccessToken}`,
           'Content-Type': 'application/json',
           'X-Idempotency-Key': idempotencyKey
         },
@@ -86,6 +93,7 @@ export default async function handler(req, res) {
             id: orderData.id,
             paymentId: paymentItem?.id,
             status: orderData.status,
+            valor,
             copiaECola: pm.qr_code || '',
             qrCodeBase64: pm.qr_code_base64 ? `data:image/png;base64,${pm.qr_code_base64}` : null,
             ticketUrl: pm.ticket_url || null,
@@ -97,7 +105,7 @@ export default async function handler(req, res) {
       console.warn('[MercadoPago Orders API fallback para Payments]:', orderErr.message);
     }
 
-    // 2. Fallback / Alternativa via API de Payments (/v1/payments)
+    // 2. Fallback via API oficial de Payments (/v1/payments)
     const mpPayload = {
       transaction_amount: Number(valor),
       description: 'Plano VIP Vitalício - Plantão Aprova',
@@ -105,7 +113,7 @@ export default async function handler(req, res) {
       notification_url: webhookUrl,
       external_reference: userId || '',
       payer: {
-        email: emailAluno,
+        email,
         first_name: firstName,
         last_name: lastName
       }
@@ -114,7 +122,7 @@ export default async function handler(req, res) {
     const mpRes = await fetch('https://api.mercadopago.com/v1/payments', {
       method: 'POST',
       headers: {
-        'Authorization': `Bearer ${mpAccessToken}`,
+        Authorization: `Bearer ${mpAccessToken}`,
         'Content-Type': 'application/json',
         'X-Idempotency-Key': idempotencyKey
       },
@@ -124,10 +132,9 @@ export default async function handler(req, res) {
     const mpData = await mpRes.json();
 
     if (!mpRes.ok) {
-      console.error('[MercadoPago Error]:', mpData);
-      return res.status(mpRes.status).json({
-        error: mpData.message || 'Erro ao comunicar com a API do Mercado Pago.',
-        details: mpData
+      console.error('[MercadoPago PIX Error]:', mpRes.status, mpData?.message || mpData?.error);
+      return res.status(502).json({
+        error: 'Não foi possível gerar o PIX no Mercado Pago. Tente novamente em instantes.'
       });
     }
 
@@ -136,6 +143,7 @@ export default async function handler(req, res) {
     return res.status(200).json({
       id: mpData.id,
       status: mpData.status,
+      valor,
       copiaECola: txData?.qr_code || '',
       qrCodeBase64: txData?.qr_code_base64 ? `data:image/png;base64,${txData.qr_code_base64}` : null,
       ticketUrl: txData?.ticket_url || null,
@@ -143,7 +151,7 @@ export default async function handler(req, res) {
       tipoApi: 'payments'
     });
   } catch (err) {
-    console.error('[API criar-pix exception]:', err);
-    return res.status(500).json({ error: 'Erro interno ao processar pagamento.', message: err.message });
+    console.error('[API criar-pix exception]:', err.message);
+    return res.status(500).json({ error: 'Erro interno ao processar pagamento.' });
   }
 }

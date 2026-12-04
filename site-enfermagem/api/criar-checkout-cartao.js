@@ -1,15 +1,17 @@
+import {
+  applyStrictCors,
+  checkRateLimit,
+  sanitizeCheckoutInput
+} from './_security.js';
+
 /**
- * Endpoint Serverless: Criação de Checkout Seguro de Cartão (até 12x) via Mercado Pago
- * Compatível com Vercel usando o mesmo MERCADOPAGO_ACCESS_TOKEN já configurado.
+ * Endpoint Serverless Blindado: Checkout Seguro de Cartão (até 12x) via Mercado Pago
+ * - Preço fixado exclusivamente no servidor (imune a adulteração via DevTools)
+ * - CORS restrito aos domínios oficiais do Plantão Aprova
+ * - Rate limit por IP e validação OWASP de entrada
  */
 export default async function handler(req, res) {
-  res.setHeader('Access-Control-Allow-Credentials', true);
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET,OPTIONS,POST');
-  res.setHeader(
-    'Access-Control-Allow-Headers',
-    'X-CSRF-Token, X-Requested-With, Accept, Accept-Version, Content-Length, Content-MD5, Content-Type, Date, X-Api-Version'
-  );
+  if (!applyStrictCors(req, res)) return;
 
   if (req.method === 'OPTIONS') {
     return res.status(200).end();
@@ -19,26 +21,32 @@ export default async function handler(req, res) {
     return res.status(405).json({ error: 'Método não permitido. Utilize POST.' });
   }
 
-  const mpAccessToken = process.env.MERCADOPAGO_ACCESS_TOKEN || process.env.VITE_MERCADOPAGO_ACCESS_TOKEN;
+  const rl = checkRateLimit(req, { limit: 8, windowMs: 60_000, scope: 'cartao' });
+  if (!rl.allowed) {
+    res.setHeader('Retry-After', String(rl.retryAfterSec));
+    return res.status(429).json({
+      error: 'Muitas tentativas seguidas. Aguarde alguns segundos e tente novamente.'
+    });
+  }
+
+  const mpAccessToken = process.env.MERCADOPAGO_ACCESS_TOKEN;
 
   if (!mpAccessToken) {
+    console.error('[criar-checkout-cartao] MERCADOPAGO_ACCESS_TOKEN ausente no servidor.');
     return res.status(500).json({
-      error: 'MERCADOPAGO_ACCESS_TOKEN não configurado no servidor.'
+      error: 'Serviço de pagamento com cartão temporariamente indisponível.'
     });
   }
 
   try {
-    const { userId, email, nome, valor = 97.00 } = req.body || {};
-
-    const emailAluno = email || `aluno_${Date.now()}@plantaoaprova.com.br`;
-    const nomeAluno = (nome || 'Aluno Plantão Aprova').trim();
+    // IGNORA qualquer preço vindo do cliente — usa SEMPRE PRECO_VIP_OFICIAL (R$ 97,00)
+    const { userId, email, nome, valor } = sanitizeCheckoutInput(req.body);
 
     const baseUrl =
       req.headers.origin ||
       (req.headers.host ? `https://${req.headers.host}` : 'https://plantao-aprova.vercel.app');
     const webhookUrl =
       process.env.WEBHOOK_URL ||
-      process.env.VITE_WEBHOOK_URL ||
       `${baseUrl}/api/webhook-mercadopago`;
 
     const preferencePayload = {
@@ -53,8 +61,8 @@ export default async function handler(req, res) {
         }
       ],
       payer: {
-        email: emailAluno,
-        name: nomeAluno
+        email,
+        name: nome
       },
       payment_methods: {
         excluded_payment_types: [
@@ -86,22 +94,21 @@ export default async function handler(req, res) {
     const mpData = await mpRes.json();
 
     if (!mpRes.ok || !mpData.init_point) {
-      console.error('[MercadoPago Checkout Cartao Error]:', mpData);
-      return res.status(mpRes.status || 500).json({
-        error: mpData.message || 'Erro ao gerar checkout de cartão no Mercado Pago.',
-        details: mpData
+      console.error('[MercadoPago Checkout Cartao Error]:', mpRes.status, mpData?.message || mpData?.error);
+      return res.status(502).json({
+        error: 'Não foi possível iniciar o checkout de cartão agora. Tente novamente em instantes.'
       });
     }
 
     return res.status(200).json({
       id: mpData.id,
+      valor,
       initPoint: mpData.init_point
     });
   } catch (err) {
-    console.error('[API criar-checkout-cartao exception]:', err);
+    console.error('[API criar-checkout-cartao exception]:', err.message);
     return res.status(500).json({
-      error: 'Erro interno ao gerar link de cartão.',
-      message: err.message
+      error: 'Erro interno ao gerar link de cartão.'
     });
   }
 }
