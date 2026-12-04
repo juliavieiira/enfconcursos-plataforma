@@ -16,6 +16,7 @@ import argparse
 import asyncio
 import json
 import math
+import random
 import re
 import struct
 import subprocess
@@ -92,12 +93,15 @@ def limitar_para_4_alternativas(questao: dict) -> dict:
     correta = next((a for a in alts if a["id"] == gab), None)
     erradas = [a for a in alts if a["id"] != gab]
 
-    # Mantém a correta + 3 distratores na ordem original (removendo a última incorreta ou a mais longa)
     # Remove o distrator mais longo entre os incorretos para deixar a tela ainda mais limpa
     errada_remover = max(erradas, key=lambda x: len(x.get("texto", "")))
     mantidas = [a for a in alts if a is not errada_remover][:4]
     if correta and correta not in mantidas:
         mantidas[-1] = correta
+
+    # Embaralha de forma determinística pelo ID da questão para variar o gabarito entre A, B, C e D
+    rng = random.Random(str(questao.get("id", "plantao")))
+    rng.shuffle(mantidas)
 
     letras = ["A", "B", "C", "D"]
     novo_gab = "A"
@@ -788,6 +792,8 @@ def gerar_video(
     fala_explicacao: str = "",
     texto_explicacao: str = "",
     titulo_video: str = "",
+    hashtags_extras: str = "",
+    tags_extras: str = "",
 ):
     questao = limitar_para_4_alternativas(questao_raw)
     voice = VOZES.get(voice_key, VOZES["masculina"])
@@ -806,10 +812,14 @@ def gerar_video(
 
     if not fala_explicacao:
         fala_explicacao = f"Tempo! Gabarito letra {gab}, {gab_texto}!"
+    else:
+        fala_explicacao = fala_explicacao.replace("{GAB}", gab).replace("{GAB_TEXTO}", gab_texto.rstrip("."))
     texto_revelacao = f"{fala_explicacao} Acertou? Comenta e treine grátis no link da bio!"
 
     if not texto_explicacao:
         texto_explicacao = f"Alternativa {gab}: {gab_texto}. Treine questões reais comentadas no Plantão Aprova."
+    else:
+        texto_explicacao = texto_explicacao.replace("{GAB}", gab).replace("{GAB_TEXTO}", gab_texto.rstrip("."))
 
     metrics = prepare_layout_metrics(questao)
     display_words = [wb["text"] for wb in metrics["word_boxes"]]
@@ -826,15 +836,15 @@ def gerar_video(
         ding_wav = tmp_dir / "ding.wav"
         full_audio = tmp_dir / "audio_final.m4a"
 
-        # 1. Gancho inicial MAIS ALTO e MARCANTE direto ao ponto (sem enrolação)
+        # 1. Gancho inicial ALTO e MARCANTE direto ao ponto
         asyncio.run(
             synth_tts_with_boundaries(
                 fala_gancho, voice, gancho_mp3, rate="+10%", pitch="+6Hz", volume="+35%"
             )
         )
-        # 2. Enunciado em ritmo confortável (+0%) + pausas reais nas vírgulas sincronizadas com o sublinhado
+        # 2. Enunciado ALTO em ritmo confortável (+0%) + pausas reais nas vírgulas sincronizadas com o sublinhado
         enun_boundaries = asyncio.run(
-            synth_tts_with_boundaries(enun_fala, voice, enun_raw_mp3, rate="+0%", pitch="+0Hz")
+            synth_tts_with_boundaries(enun_fala, voice, enun_raw_mp3, rate="+0%", pitch="+1Hz", volume="+35%")
         )
         d_enun_raw = get_audio_duration(enun_raw_mp3)
         raw_timings = build_word_timings(display_words, enun_boundaries, d_enun_raw)
@@ -842,7 +852,7 @@ def gerar_video(
             enun_raw_mp3, enun_pausado_wav, display_words, raw_timings, d_enun_raw, extra_pause_s=0.24
         )
 
-        # 3. Alternativas em tom claro de pergunta
+        # 3. Alternativas ALTAS em tom claro de pergunta
         alt_mp3s = []
         alt_durs = []
         for idx_a, a in enumerate(alts):
@@ -850,12 +860,12 @@ def gerar_video(
             prefixo = f"Ou letra {a['id']}," if idx_a == len(alts) - 1 else f"Letra {a['id']},"
             fala_a = f"{prefixo} {txt_a}?"
             mp3_a = tmp_dir / f"alt_{idx_a}.mp3"
-            asyncio.run(synth_tts_with_boundaries(fala_a, voice, mp3_a, rate="+10%", pitch="+2Hz"))
+            asyncio.run(synth_tts_with_boundaries(fala_a, voice, mp3_a, rate="+10%", pitch="+2Hz", volume="+35%"))
             alt_mp3s.append(mp3_a)
             alt_durs.append(get_audio_duration(mp3_a))
 
-        asyncio.run(synth_tts_with_boundaries(fala_pausa, voice, pausa_mp3, rate="+14%", pitch="+2Hz"))
-        asyncio.run(synth_tts_with_boundaries(texto_revelacao, voice, rev_mp3, rate="+14%", pitch="+2Hz"))
+        asyncio.run(synth_tts_with_boundaries(fala_pausa, voice, pausa_mp3, rate="+14%", pitch="+3Hz", volume="+35%"))
+        asyncio.run(synth_tts_with_boundaries(texto_revelacao, voice, rev_mp3, rate="+14%", pitch="+3Hz", volume="+35%"))
 
         d_gancho = get_audio_duration(gancho_mp3)
         d_pausa = get_audio_duration(pausa_mp3)
@@ -863,7 +873,7 @@ def gerar_video(
         d_rev = get_audio_duration(rev_mp3)
 
         t_gancho_start = 0.08
-        t_enun_start = t_gancho_start + d_gancho + 0.28
+        t_enun_start = t_gancho_start + d_gancho + 0.25
         t_cur = t_enun_start + d_enun + 0.20
 
         # Janelas de tempo exatas para cada alternativa A, B, C, D
@@ -879,29 +889,28 @@ def gerar_video(
         total_dur = t_reveal_start + d_rev + 0.50
 
         print(
-            f"Tempos v3.2: gancho={d_gancho:.1f}s | enun={d_enun:.1f}s (bruto {d_enun_raw:.1f}s) | "
-            f"alts={sum(alt_durs):.1f}s | pausa={d_pausa:.1f}s | timer=5.0s | rev={d_rev:.1f}s | TOTAL={total_dur:.1f}s"
+            f"Tempos v3.4: gancho={d_gancho:.1f}s | enun={d_enun:.1f}s (bruto {d_enun_raw:.1f}s) | "
+            f"alts={sum(alt_durs):.1f}s | pausa={d_pausa:.1f}s | timer=5.0s | rev={d_rev:.1f}s | TOTAL={total_dur:.1f}s | GAB={gab}"
         )
 
         generate_sfx_wav(impact_wav, "impact", duration=0.45)
         generate_sfx_wav(tictac_wav, "tictac", duration=d_count)
         generate_sfx_wav(ding_wav, "ding", duration=1.2)
 
-        # Monta inputs dinâmicos do FFmpeg com destaque marcante no gancho inicial
+        # Voz ALTA e nítida durante TODO o vídeo (padrão Reels/Shorts/TikTok profissional)
+        vocal_eq = ",equalizer=f=2400:width_type=q:width=1.3:g=2.8,equalizer=f=180:width_type=q:width=1.0:g=1.6"
+        hook_eq = ",equalizer=f=2400:width_type=q:width=1.2:g=3.6,equalizer=f=180:width_type=q:width=1.0:g=2.0"
+
         ffmpeg_inputs = ["-i", str(impact_wav), "-i", str(gancho_mp3), "-i", str(enun_audio)]
         delays_ms = [0, int(t_gancho_start * 1000), int(t_enun_start * 1000)]
-        vols = [0.78, 1.65, 1.18]
-        extra_fx = [
-            "",
-            ",equalizer=f=2400:width_type=q:width=1.2:g=3.5,equalizer=f=180:width_type=q:width=1.0:g=2.0",
-            "",
-        ]
+        vols = [0.78, 1.68, 1.58]
+        extra_fx = ["", hook_eq, vocal_eq]
 
         for mp3_a, (as_t, _) in zip(alt_mp3s, alt_windows):
             ffmpeg_inputs.extend(["-i", str(mp3_a)])
             delays_ms.append(int(as_t * 1000))
-            vols.append(1.18)
-            extra_fx.append("")
+            vols.append(1.58)
+            extra_fx.append(vocal_eq)
 
         ffmpeg_inputs.extend([
             "-i", str(pausa_mp3),
@@ -915,8 +924,8 @@ def gerar_video(
             int(t_reveal_start * 1000),
             int((t_reveal_start + 0.16) * 1000),
         ])
-        vols.extend([1.22, 1.0, 0.90, 1.22])
-        extra_fx.extend(["", "", "", ""])
+        vols.extend([1.62, 1.05, 0.92, 1.62])
+        extra_fx.extend([vocal_eq, "", "", vocal_eq])
 
         n_inputs = len(delays_ms)
         fc_parts = []
@@ -1033,22 +1042,26 @@ def gerar_video(
             if proc.stdin and not proc.stdin.closed:
                 proc.stdin.close()
 
-    titulo = titulo_video or f"80% ERRAM ESSA na banca {questao.get('banca', 'FCC')}! 🚨 Enfermagem #shorts"
+    titulo = titulo_video or f"80% ERRAM ESSA na banca {questao.get('banca', 'FCC')}! 🚨 Técnico de Enfermagem #shorts"
+    ht_line = f"#concursoenfermagem #tecnicodeenfermagem #bancafcc #enfermagemconcursos #prefeiturasp #enfermeiro #plantaoaprova {hashtags_extras}".strip()
+    tg_base = "plantao aprova, tecnico de enfermagem concurso, questoes tecnico de enfermagem, banca fcc enfermagem, concurso prefeitura sp enfermagem, questoes comentadas enfermagem"
+    tg_line = f"{tg_base}, {tags_extras}, {YOUTUBE_CODE}" if tags_extras else f"{tg_base}, {YOUTUBE_CODE}"
+
     legenda = f"""TÍTULO SUGERIDO (YouTube Shorts):
 {titulo}
 
 DESCRIÇÃO / LEGENDA (Instagram Reels, TikTok e YouTube Shorts):
-80% erram essa pegadinha clássica da banca {questao.get('banca', 'FCC')} (Concurso Prefeitura de SP — Enfermeiro e Técnico em Enfermagem)! 🩺🎯
+80% erram essa questão real da banca {questao.get('banca', 'FCC')} para Concurso de Técnico de Enfermagem e Enfermeiro (Prefeitura de SP)! 🩺🎯
 
 ⏸️ PAUSA o vídeo, resolve e comenta A, B, C ou D antes do gabarito aparecer! 👇
 
 🔥 Estude SÓ o que cai na sua banca!
 Teste 5 questões comentadas GRÁTIS todo dia pelo celular no link da bio — Plantão Aprova!
 
-#concursoenfermagem #tecnicodeenfermagem #bancafcc #enfermagemconcursos #prefeiturasp #enfermeiro #insulina #plantaoaprova
+{ht_line}
 
 TAGS EXTRAS (YouTube Shorts):
-plantao aprova, banca fcc enfermagem, concurso prefeitura sp enfermagem, tecnico de enfermagem fcc, insulina regular nph concurso, questoes comentadas enfermagem, {YOUTUBE_CODE}
+{tg_line}
 """
     out_txt.write_text(legenda, encoding="utf-8")
 
@@ -1062,12 +1075,12 @@ plantao aprova, banca fcc enfermagem, concurso prefeitura sp enfermagem, tecnico
         hist.append(questao["id"])
         HIST_PATH.write_text(json.dumps(hist, indent=2, ensure_ascii=False), encoding="utf-8")
 
-    print(f"OK! Vídeo v3.2 gerado: {out_mp4} ({total_dur:.1f}s) | Legenda: {out_txt}")
+    print(f"OK! Vídeo v3.4 gerado: {out_mp4} ({total_dur:.1f}s) | Legenda: {out_txt}")
     return total_dur
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Fábrica Automática de Vídeos v3.2 — Plantão Aprova")
+    parser = argparse.ArgumentParser(description="Fábrica Automática de Vídeos v3.4 — Plantão Aprova")
     parser.add_argument("--banca", default="FCC", choices=["FCC", "SELECON"])
     parser.add_argument("--id", dest="qid", required=True)
     parser.add_argument("--voz", default="masculina", choices=["masculina", "feminina"])
@@ -1077,7 +1090,9 @@ def main():
     parser.add_argument("--fala-explicacao", default="")
     parser.add_argument("--texto-explicacao", default="")
     parser.add_argument("--titulo", default="")
-    parser.add_argument("--suffix", default="v32")
+    parser.add_argument("--hashtags", default="")
+    parser.add_argument("--tags", default="")
+    parser.add_argument("--suffix", default="v34")
     parser.add_argument("--out-dir", default=str(ROOT_DIR / "scratch" / "videos"))
     args = parser.parse_args()
 
@@ -1104,6 +1119,8 @@ def main():
         fala_explicacao=args.fala_explicacao,
         texto_explicacao=args.texto_explicacao,
         titulo_video=args.titulo,
+        hashtags_extras=args.hashtags,
+        tags_extras=args.tags,
     )
 
 
