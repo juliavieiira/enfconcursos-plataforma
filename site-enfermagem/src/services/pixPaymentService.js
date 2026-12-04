@@ -63,6 +63,7 @@ export function formatarPixCopiaECola({
  */
 export async function gerarCobrancaPix({ user, valor = 97.00, contato }) {
   // 1. Sempre tenta primeiro via endpoint serverless seguro (/api/criar-pix), mantendo o token MP 100% secreto no servidor
+  let erroApiMsg = '';
   try {
     const emailAluno = user?.email || (contato && contato.includes('@') ? contato : `aluno_${Date.now()}@plantaoaprova.com.br`);
     const nomeAluno = user?.user_metadata?.nome || 'Aluno Plantão Aprova';
@@ -78,30 +79,34 @@ export async function gerarCobrancaPix({ user, valor = 97.00, contato }) {
       })
     });
 
-    if (res.ok) {
-      const data = await res.json();
-      if (data.copiaECola) {
-        const qrCodeDataUrl = data.qrCodeBase64 || await QRCode.toDataURL(data.copiaECola, { width: 260, margin: 1 });
-        return {
-          id: data.id,
-          txid: String(data.id),
-          valor,
-          copiaECola: data.copiaECola,
-          qrCodeDataUrl,
-          ticketUrl: data.ticketUrl,
-          expiraEmMinutos: 15,
-          gateway: 'mercadopago'
-        };
-      }
+    const data = await res.json().catch(() => ({}));
+
+    if (res.ok && data.copiaECola) {
+      const qrCodeDataUrl = data.qrCodeBase64 || await QRCode.toDataURL(data.copiaECola, { width: 260, margin: 1 });
+      return {
+        id: data.id,
+        txid: String(data.id),
+        valor,
+        copiaECola: data.copiaECola,
+        qrCodeDataUrl,
+        ticketUrl: data.ticketUrl,
+        expiraEmMinutos: 15,
+        gateway: 'mercadopago'
+      };
     }
+    erroApiMsg = data?.error || `Falha na API de pagamento (HTTP ${res.status}).`;
   } catch (errApi) {
-    console.warn('[pixPaymentService] API /api/criar-pix não respondeu, usando gerador dinâmico BR Code:', errApi?.message);
+    erroApiMsg = errApi?.message || 'Não foi possível conectar ao servidor de pagamento PIX.';
   }
 
-  // 2. Gerador Dinâmico Oficial de BR Code Padrão Banco Central
-  const chavePixOficial = import.meta.env.VITE_PIX_CHAVE || 'pix@plantaoaprova.com.br';
+  // 2. Fallback somente se VITE_PIX_CHAVE real estiver configurada (nunca gera QR Code inválido em produção)
+  const chavePixOficial = import.meta.env.VITE_PIX_CHAVE;
+  if (!chavePixOficial) {
+    throw new Error(erroApiMsg || 'Pagamento PIX temporariamente indisponível. Tente novamente em instantes.');
+  }
+
   const nomeRecebedor = import.meta.env.VITE_PIX_NOME || 'PLANTAO APROVA EDUCACIONAL';
-  const cidade = import.meta.env.VITE_PIX_CIDADE || 'BRASILIA';
+  const cidade = import.meta.env.VITE_PIX_CIDADE || 'CAMPINAS';
 
   const txid = `VIP${(user?.id || 'TEST').replace(/-/g, '').slice(0, 8).toUpperCase()}${Date.now().toString().slice(-6)}`;
 

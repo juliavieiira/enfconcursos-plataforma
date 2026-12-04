@@ -19,12 +19,14 @@ import {
 export const PixCheckoutModal = ({ aberto, aoFechar, valor = 97.00 }) => {
   const { user, isVip, recarregarPerfil } = useAuth();
   const [dadosPix, setDadosPix] = useState(null);
+  const [erroPix, setErroPix] = useState('');
+  const [tentativaPix, setTentativaPix] = useState(0);
   const [copiado, setCopiado] = useState(false);
   const [contatoAluno, setContatoAluno] = useState('');
   const [tempoRestante, setTempoRestante] = useState(15 * 60); // 15 minutos
   const [abaAtiva, setAbaAtiva] = useState('pix'); // 'pix' | 'cartao'
 
-  const carregando = aberto && !dadosPix;
+  const carregando = aberto && !dadosPix && !erroPix;
   const isConfirmado = isVip;
 
   const pollingIntervalRef = useRef(null);
@@ -39,17 +41,21 @@ export const PixCheckoutModal = ({ aberto, aoFechar, valor = 97.00 }) => {
     gerarCobrancaPix({ user, valor })
       .then((resultado) => {
         if (ativo) {
+          setErroPix('');
           setDadosPix(resultado);
         }
       })
       .catch((err) => {
         console.error('Falha ao gerar cobrança PIX:', err);
+        if (ativo) {
+          setErroPix(err?.message || 'Não foi possível gerar o QR Code PIX agora. Tente novamente.');
+        }
       });
 
     return () => {
       ativo = false;
     };
-  }, [aberto, user, valor]);
+  }, [aberto, user, valor, tentativaPix]);
 
   // Temporizador regressivo de 15 minutos
   useEffect(() => {
@@ -308,6 +314,39 @@ export const PixCheckoutModal = ({ aberto, aoFechar, valor = 97.00 }) => {
                       }}
                     />
                     <p style={{ color: '#64748b', fontSize: '0.95rem' }}>Gerando QR Code oficial do Banco Central...</p>
+                  </div>
+                ) : erroPix ? (
+                  <div
+                    style={{
+                      textAlign: 'center',
+                      padding: '1.5rem',
+                      background: '#fef2f2',
+                      border: '1px solid #fecaca',
+                      borderRadius: '0.85rem',
+                      color: '#991b1b'
+                    }}
+                  >
+                    <p style={{ fontWeight: 700, marginBottom: '0.45rem' }}>Não foi possível gerar o PIX agora</p>
+                    <p style={{ fontSize: '0.86rem', marginBottom: '1rem', color: '#7f1d1d' }}>{erroPix}</p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setErroPix('');
+                        setDadosPix(null);
+                        setTentativaPix((n) => n + 1);
+                      }}
+                      style={{
+                        background: '#0f6b4e',
+                        color: '#ffffff',
+                        border: 'none',
+                        padding: '0.65rem 1.2rem',
+                        borderRadius: '0.6rem',
+                        fontWeight: 700,
+                        cursor: 'pointer'
+                      }}
+                    >
+                      Tentar gerar PIX novamente
+                    </button>
                   </div>
                 ) : (
                   <div>
