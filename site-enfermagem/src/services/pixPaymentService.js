@@ -139,3 +139,31 @@ export async function gerarCobrancaPix({ user, valor = 97.00, contato }) {
     gateway: 'direto'
   };
 }
+
+/**
+ * Cria link oficial de Checkout Seguro Mercado Pago para Cartão de Crédito (até 12x)
+ */
+export async function gerarCheckoutCartao({ user, valor = 97.00, contato }) {
+  const emailAluno =
+    user?.email ||
+    (contato && contato.includes('@') ? contato : `aluno_${Date.now()}@plantaoaprova.com.br`);
+  const nomeAluno = user?.user_metadata?.nome || 'Aluno Plantão Aprova';
+
+  const res = await fetch('/api/criar-checkout-cartao', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      userId: user?.id || null,
+      email: emailAluno,
+      nome: nomeAluno,
+      valor
+    })
+  });
+
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.initPoint) {
+    throw new Error(data?.error || 'Não foi possível abrir o checkout de cartão agora.');
+  }
+
+  return data;
+}

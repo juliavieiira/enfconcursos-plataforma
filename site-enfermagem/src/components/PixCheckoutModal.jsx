@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../context/useAuth';
-import { gerarCobrancaPix } from '../services/pixPaymentService';
+import { gerarCobrancaPix, gerarCheckoutCartao } from '../services/pixPaymentService';
 import confetti from 'canvas-confetti';
 import {
   X,
@@ -21,6 +21,8 @@ export const PixCheckoutModal = ({ aberto, aoFechar, valor = 97.00 }) => {
   const [dadosPix, setDadosPix] = useState(null);
   const [erroPix, setErroPix] = useState('');
   const [tentativaPix, setTentativaPix] = useState(0);
+  const [carregandoCartao, setCarregandoCartao] = useState(false);
+  const [erroCartao, setErroCartao] = useState('');
   const [copiado, setCopiado] = useState(false);
   const [contatoAluno, setContatoAluno] = useState('');
   const [tempoRestante, setTempoRestante] = useState(15 * 60); // 15 minutos
@@ -551,33 +553,35 @@ export const PixCheckoutModal = ({ aberto, aoFechar, valor = 97.00 }) => {
                       <div>3. Cole o código ou aponte a câmera e confirme o pagamento de <strong>R$ 97,00</strong>.</div>
                     </div>
 
-                    {/* Botão de Envio de Comprovante no WhatsApp */}
-                    <div style={{ marginTop: '0.85rem', textAlign: 'center' }}>
-                      <a
-                        href={`https://wa.me/${import.meta.env.VITE_WHATSAPP_SUPORTE || '5561999999999'}?text=${encodeURIComponent(`Olá! Acabei de realizar o PIX de R$ 97,00 no Plantão Aprova. Meu contato cadastrado é: ${contatoAluno || user?.email || 'Aluno'} (Pedido: ${dadosPix?.txid || ''})`)}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          gap: '0.45rem',
-                          color: '#0d9488',
-                          background: '#f0fdfa',
-                          border: '1px solid #ccfbf1',
-                          padding: '0.65rem 1rem',
-                          borderRadius: '0.65rem',
-                          fontSize: '0.84rem',
-                          fontWeight: 700,
-                          textDecoration: 'none',
-                          width: '100%',
-                          boxSizing: 'border-box'
-                        }}
-                      >
-                        <MessageCircle size={16} color="#0d9488" />
-                        <span>Já fez o PIX? Clique aqui para enviar o comprovante via WhatsApp</span>
-                      </a>
-                    </div>
+                    {/* Botão de Envio de Comprovante no WhatsApp (exibido somente se VITE_WHATSAPP_SUPORTE estiver configurado) */}
+                    {import.meta.env.VITE_WHATSAPP_SUPORTE && (
+                      <div style={{ marginTop: '0.85rem', textAlign: 'center' }}>
+                        <a
+                          href={`https://wa.me/${import.meta.env.VITE_WHATSAPP_SUPORTE}?text=${encodeURIComponent(`Olá! Acabei de realizar o PIX de R$ 97,00 no Plantão Aprova. Meu contato cadastrado é: ${contatoAluno || user?.email || 'Aluno'} (Pedido: ${dadosPix?.txid || ''})`)}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            gap: '0.45rem',
+                            color: '#0d9488',
+                            background: '#f0fdfa',
+                            border: '1px solid #ccfbf1',
+                            padding: '0.65rem 1rem',
+                            borderRadius: '0.65rem',
+                            fontSize: '0.84rem',
+                            fontWeight: 700,
+                            textDecoration: 'none',
+                            width: '100%',
+                            boxSizing: 'border-box'
+                          }}
+                        >
+                          <MessageCircle size={16} color="#0d9488" />
+                          <span>Já fez o PIX? Clique aqui para enviar o comprovante via WhatsApp</span>
+                        </a>
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
@@ -593,36 +597,53 @@ export const PixCheckoutModal = ({ aberto, aoFechar, valor = 97.00 }) => {
                     marginBottom: '1.25rem'
                   }}
                 >
-                  <CreditCard size={40} color="#0d9488" style={{ marginBottom: '0.75rem' }} />
+                  <CreditCard size={40} color="#0f6b4e" style={{ marginBottom: '0.75rem' }} />
                   <h3 style={{ fontSize: '1.15rem', fontWeight: 800, color: '#0f172a', marginBottom: '0.35rem' }}>
                     Parcelamento no Cartão de Crédito
                   </h3>
                   <p style={{ color: '#64748b', fontSize: '0.92rem', marginBottom: '1rem' }}>
-                    Parcele seu Acesso Vitalício em até <strong>12x de R$ 9,74</strong> com liberação imediata.
+                    Parcele seu Acesso Vitalício em até <strong>12x</strong> no ambiente oficial seguro do <strong>Mercado Pago</strong>, com liberação automática na hora!
                   </p>
+                  {erroCartao && (
+                    <p style={{ color: '#b91c1c', fontSize: '0.85rem', marginBottom: '0.85rem', fontWeight: 600 }}>
+                      {erroCartao}
+                    </p>
+                  )}
                   <button
                     type="button"
+                    disabled={carregandoCartao}
                     className="btn-primary"
-                    onClick={() => {
-                      // Redirecionamento configurável para checkout seguro Mercado Pago / Asaas
-                      const linkCheckout = import.meta.env.VITE_CHECKOUT_CARTAO_URL || '';
-                      if (linkCheckout) {
-                        window.open(linkCheckout, '_blank');
-                      } else {
-                        alert('Para pagar via Cartão de Crédito, o link de checkout Mercado Pago / Asaas pode ser conectado no painel. Recomendamos pagar via PIX Instantâneo acima com taxa zero e liberação na hora!');
-                        setAbaAtiva('pix');
+                    onClick={async () => {
+                      setErroCartao('');
+                      setCarregandoCartao(true);
+                      try {
+                        const res = await gerarCheckoutCartao({
+                          user,
+                          valor,
+                          contato: contatoAluno
+                        });
+                        window.location.href = res.initPoint;
+                      } catch (err) {
+                        setErroCartao(err?.message || 'Erro ao abrir checkout de cartão. Tente novamente.');
+                        setCarregandoCartao(false);
                       }
                     }}
                     style={{
                       padding: '0.85rem 1.75rem',
                       fontSize: '0.95rem',
                       fontWeight: 700,
-                      background: '#0d9488',
-                      borderRadius: '0.65rem'
+                      background: carregandoCartao ? '#64748b' : '#0f6b4e',
+                      borderRadius: '0.65rem',
+                      cursor: carregandoCartao ? 'wait' : 'pointer'
                     }}
                   >
-                    <span>Ir para Checkout Seguro do Cartão</span>
+                    <span>
+                      {carregandoCartao ? 'Abrindo Checkout Mercado Pago...' : 'Pagar com Cartão em até 12x'}
+                    </span>
                   </button>
+                  <p style={{ color: '#64748b', fontSize: '0.78rem', marginTop: '0.75rem' }}>
+                    Aceita Visa, Mastercard, Elo, Amex e Hipercard • Ambiente 100% criptografado
+                  </p>
                 </div>
               </div>
             )}
