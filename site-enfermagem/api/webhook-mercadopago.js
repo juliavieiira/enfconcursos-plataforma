@@ -2,7 +2,9 @@ import { createClient } from '@supabase/supabase-js';
 import {
   PRECO_VIP_OFICIAL,
   verifyMercadoPagoSignature,
-  getClientIp
+  getClientIp,
+  isValidEmail,
+  safeReadBody
 } from './_security.js';
 
 /**
@@ -25,6 +27,11 @@ export default async function handler(req, res) {
     return res.status(405).json({ error: 'Método não permitido.' });
   }
 
+  const parsed = safeReadBody(req);
+  if (!parsed.ok) {
+    return res.status(400).json({ error: 'Payload JSON inválido.' });
+  }
+
   const mpAccessToken = process.env.MERCADOPAGO_ACCESS_TOKEN;
   const supabaseUrl = process.env.VITE_SUPABASE_URL;
   const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -35,7 +42,7 @@ export default async function handler(req, res) {
   }
 
   try {
-    const { action, type, data } = req.body || {};
+    const { action, type, data } = parsed.data || {};
     const query = req.query || {};
 
     const rawPaymentId = data?.id || query['data.id'] || query.id;
@@ -159,8 +166,9 @@ export default async function handler(req, res) {
         }
       }
 
-      // 3.3 Fallback seguro por e-mail exato caso external_reference não esteja presente
-      if (!usuarioAtualizado && payerEmail) {
+      // 3.3 Fallback seguro por e-mail EXATO (sem wildcards ILIKE) caso external_reference não esteja presente
+      if (!usuarioAtualizado && payerEmail && isValidEmail(payerEmail)) {
+        const emailExato = payerEmail.trim().toLowerCase();
         const { data: updatedRows, error: errEmail } = await supabaseAdmin
           .from('profiles')
           .update({
@@ -169,7 +177,7 @@ export default async function handler(req, res) {
             gateway_subscription_id: finalId,
             data_ultimo_acesso: new Date().toISOString()
           })
-          .ilike('email', payerEmail)
+          .eq('email', emailExato)
           .select('id');
 
         if (!errEmail && updatedRows?.length) {

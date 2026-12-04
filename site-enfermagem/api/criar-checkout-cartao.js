@@ -1,6 +1,8 @@
 import {
   applyStrictCors,
   checkRateLimit,
+  getTrustedBaseUrl,
+  safeReadBody,
   sanitizeCheckoutInput
 } from './_security.js';
 
@@ -8,7 +10,7 @@ import {
  * Endpoint Serverless Blindado: Checkout Seguro de Cartão (até 12x) via Mercado Pago
  * - Preço fixado exclusivamente no servidor (imune a adulteração via DevTools)
  * - CORS restrito aos domínios oficiais do Plantão Aprova
- * - Rate limit por IP e validação OWASP de entrada
+ * - Rate limit por IP, proteção contra Host Header Injection e validação OWASP
  */
 export default async function handler(req, res) {
   if (!applyStrictCors(req, res)) return;
@@ -29,6 +31,11 @@ export default async function handler(req, res) {
     });
   }
 
+  const parsed = safeReadBody(req);
+  if (!parsed.ok) {
+    return res.status(400).json({ error: 'Corpo da requisição JSON inválido.' });
+  }
+
   const mpAccessToken = process.env.MERCADOPAGO_ACCESS_TOKEN;
 
   if (!mpAccessToken) {
@@ -40,14 +47,10 @@ export default async function handler(req, res) {
 
   try {
     // IGNORA qualquer preço vindo do cliente — usa SEMPRE PRECO_VIP_OFICIAL (R$ 97,00)
-    const { userId, email, nome, valor } = sanitizeCheckoutInput(req.body);
+    const { userId, email, nome, valor } = sanitizeCheckoutInput(parsed.data);
 
-    const baseUrl =
-      req.headers.origin ||
-      (req.headers.host ? `https://${req.headers.host}` : 'https://plantao-aprova.vercel.app');
-    const webhookUrl =
-      process.env.WEBHOOK_URL ||
-      `${baseUrl}/api/webhook-mercadopago`;
+    const baseUrl = getTrustedBaseUrl(req);
+    const webhookUrl = process.env.WEBHOOK_URL || `${baseUrl}/api/webhook-mercadopago`;
 
     const preferencePayload = {
       items: [

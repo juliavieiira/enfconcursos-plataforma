@@ -94,6 +94,43 @@ export function applyStrictCors(req, res) {
   return true;
 }
 
+export function isValidEmail(email) {
+  return typeof email === 'string' && EMAIL_REGEX.test(email.trim().toLowerCase());
+}
+
+/**
+ * Retorna exclusivamente uma baseUrl pertencente à allowlist oficial (bloqueia Host Header Injection).
+ */
+export function getTrustedBaseUrl(req) {
+  const origin = req.headers.origin;
+  if (origin && ALLOWED_ORIGINS_PROD.has(origin)) {
+    return origin;
+  }
+  const host = typeof req.headers.host === 'string' ? req.headers.host.trim().toLowerCase() : '';
+  const candidate = host ? `https://${host}` : '';
+  if (ALLOWED_ORIGINS_PROD.has(candidate)) {
+    return candidate;
+  }
+  return 'https://plantao-aprova.vercel.app';
+}
+
+/**
+ * Lê req.body com segurança: se o cliente enviou JSON malformado, retorna { ok: false } para responder HTTP 400 limpo.
+ */
+export function safeReadBody(req) {
+  try {
+    const b = req.body;
+    if (b === undefined || b === null) return { ok: true, data: {} };
+    if (typeof b === 'string') {
+      return { ok: true, data: JSON.parse(b) };
+    }
+    if (typeof b === 'object') return { ok: true, data: b };
+    return { ok: false, data: null };
+  } catch {
+    return { ok: false, data: null };
+  }
+}
+
 /**
  * Sanitiza e valida estritamente os campos do checkout (OWASP Top 10).
  * IGNORA qualquer preço enviado pelo navegador — usa sempre PRECO_VIP_OFICIAL.
