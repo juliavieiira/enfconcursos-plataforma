@@ -40,7 +40,8 @@ export default async function handler(req, res) {
     const lastName = partesNome.slice(1).join(' ') || 'Concurseiro';
 
     const idempotencyKey = `PA-${userId || 'ANON'}-${Date.now()}`;
-    const webhookUrl = process.env.VITE_WEBHOOK_URL || `${req.headers.origin || 'https://plantaoaprova.com.br'}/api/webhook-mercadopago`;
+    const baseUrl = req.headers.origin || (req.headers.host ? `https://${req.headers.host}` : 'https://plantaoaprova.com.br');
+    const webhookUrl = process.env.WEBHOOK_URL || process.env.VITE_WEBHOOK_URL || `${baseUrl}/api/webhook-mercadopago`;
 
     // 1. Tenta criar via a nova API de Orders (padrão moderno do Mercado Pago)
     try {

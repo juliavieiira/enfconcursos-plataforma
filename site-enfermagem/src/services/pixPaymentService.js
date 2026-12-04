@@ -62,44 +62,40 @@ export function formatarPixCopiaECola({
  * Cria a cobrança PIX com QR Code dinâmico renderizável
  */
 export async function gerarCobrancaPix({ user, valor = 97.00, contato }) {
-  const mpAccessToken = import.meta.env.VITE_MERCADOPAGO_ACCESS_TOKEN;
+  // 1. Sempre tenta primeiro via endpoint serverless seguro (/api/criar-pix), mantendo o token MP 100% secreto no servidor
+  try {
+    const emailAluno = user?.email || (contato && contato.includes('@') ? contato : `aluno_${Date.now()}@plantaoaprova.com.br`);
+    const nomeAluno = user?.user_metadata?.nome || 'Aluno Plantão Aprova';
 
-  // 1. Se o token do Mercado Pago estiver configurado, tenta gerar via API oficial
-  if (mpAccessToken) {
-    try {
-      const emailAluno = user?.email || (contato && contato.includes('@') ? contato : `aluno_${Date.now()}@plantaoaprova.com.br`);
-      const nomeAluno = user?.user_metadata?.nome || 'Aluno Plantão Aprova';
+    const res = await fetch('/api/criar-pix', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        userId: user?.id || null,
+        email: emailAluno,
+        nome: nomeAluno,
+        valor
+      })
+    });
 
-      const res = await fetch('/api/criar-pix', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          userId: user?.id || null,
-          email: emailAluno,
-          nome: nomeAluno,
-          valor
-        })
-      });
-
-      if (res.ok) {
-        const data = await res.json();
-        if (data.copiaECola) {
-          const qrCodeDataUrl = data.qrCodeBase64 || await QRCode.toDataURL(data.copiaECola, { width: 260, margin: 1 });
-          return {
-            id: data.id,
-            txid: String(data.id),
-            valor,
-            copiaECola: data.copiaECola,
-            qrCodeDataUrl,
-            ticketUrl: data.ticketUrl,
-            expiraEmMinutos: 15,
-            gateway: 'mercadopago'
-          };
-        }
+    if (res.ok) {
+      const data = await res.json();
+      if (data.copiaECola) {
+        const qrCodeDataUrl = data.qrCodeBase64 || await QRCode.toDataURL(data.copiaECola, { width: 260, margin: 1 });
+        return {
+          id: data.id,
+          txid: String(data.id),
+          valor,
+          copiaECola: data.copiaECola,
+          qrCodeDataUrl,
+          ticketUrl: data.ticketUrl,
+          expiraEmMinutos: 15,
+          gateway: 'mercadopago'
+        };
       }
-    } catch (errApi) {
-      console.warn('[pixPaymentService] API /api/criar-pix não respondeu, usando gerador dinâmico BR Code:', errApi?.message);
     }
+  } catch (errApi) {
+    console.warn('[pixPaymentService] API /api/criar-pix não respondeu, usando gerador dinâmico BR Code:', errApi?.message);
   }
 
   // 2. Gerador Dinâmico Oficial de BR Code Padrão Banco Central
