@@ -794,6 +794,7 @@ def gerar_video(
     titulo_video: str = "",
     hashtags_extras: str = "",
     tags_extras: str = "",
+    concurso_desc: str = "",
 ):
     questao = limitar_para_4_alternativas(questao_raw)
     voice = VOZES.get(voice_key, VOZES["masculina"])
@@ -1042,16 +1043,18 @@ def gerar_video(
             if proc.stdin and not proc.stdin.closed:
                 proc.stdin.close()
 
-    titulo = titulo_video or f"80% ERRAM ESSA na banca {questao.get('banca', 'FCC')}! 🚨 Técnico de Enfermagem #shorts"
-    ht_line = f"#concursoenfermagem #tecnicodeenfermagem #bancafcc #enfermagemconcursos #prefeiturasp #enfermeiro #plantaoaprova {hashtags_extras}".strip()
-    tg_base = "plantao aprova, tecnico de enfermagem concurso, questoes tecnico de enfermagem, banca fcc enfermagem, concurso prefeitura sp enfermagem, questoes comentadas enfermagem"
+    titulo = titulo_video or f"80% ERRAM ESSA na banca {questao.get('banca', 'FCC')}! 🚨 Concurso Campinas Enfermagem #shorts"
+    ht_line = f"#concursocampinas #prefeituradecampinas #bancafcc #tecnicodeenfermagem #concursoenfermagem #enfermagemconcursos #enfermeiro #plantaoaprova {hashtags_extras}".strip()
+    tg_base = "concurso prefeitura de campinas, concurso campinas fcc, concurso campinas tecnico de enfermagem, concurso campinas enfermeiro, banca fcc enfermagem, questoes fcc enfermagem, concurso campinas 2026, concurso campinas 2027, plantao aprova"
     tg_line = f"{tg_base}, {tags_extras}, {YOUTUBE_CODE}" if tags_extras else f"{tg_base}, {YOUTUBE_CODE}"
+    desc_concurso = concurso_desc or f"Concurso Prefeitura de Campinas (SP) — Banca {questao.get('banca', 'FCC')} (50 vagas Técnico de Enfermagem R$ 4.922 + 10 vagas Enfermeiro R$ 7.930)"
 
     legenda = f"""TÍTULO SUGERIDO (YouTube Shorts):
 {titulo}
 
 DESCRIÇÃO / LEGENDA (Instagram Reels, TikTok e YouTube Shorts):
-80% erram essa questão real da banca {questao.get('banca', 'FCC')} para Concurso de Técnico de Enfermagem e Enfermeiro (Prefeitura de SP)! 🩺🎯
+80% erram essa questão real da banca {questao.get('banca', 'FCC')}! 🚨
+Sai na frente na preparação para o {desc_concurso}! 🩺🎯
 
 ⏸️ PAUSA o vídeo, resolve e comenta A, B, C ou D antes do gabarito aparecer! 👇
 
@@ -1085,13 +1088,15 @@ def main():
     parser.add_argument("--id", dest="qid", required=True)
     parser.add_argument("--voz", default="masculina", choices=["masculina", "feminina"])
     parser.add_argument("--header", default="BANCA FCC • ENFERMAGEM")
-    parser.add_argument("--badge", default="PREFEITURA SP • ENFERMEIRO & TÉC. ENFERMAGEM")
+    parser.add_argument("--badge", default="PREFEITURA DE CAMPINAS (SP) • TÉC. ENF. & ENFERMEIRO")
+    parser.add_argument("--concurso", default="")
     parser.add_argument("--fala-gancho", default="")
     parser.add_argument("--fala-explicacao", default="")
     parser.add_argument("--texto-explicacao", default="")
     parser.add_argument("--titulo", default="")
     parser.add_argument("--hashtags", default="")
     parser.add_argument("--tags", default="")
+    parser.add_argument("--out-name", default="")
     parser.add_argument("--suffix", default="v34")
     parser.add_argument("--out-dir", default=str(ROOT_DIR / "scratch" / "videos"))
     args = parser.parse_args()
@@ -1104,9 +1109,13 @@ def main():
         raise SystemExit(f"Questão {args.qid} não encontrada em {bank_file}")
 
     out_dir = Path(args.out_dir)
-    suf = f"_{args.suffix}" if args.suffix else ""
-    out_mp4 = out_dir / f"PlantaoAprova_{alvo['id']}{suf}.mp4"
-    out_txt = out_dir / f"PlantaoAprova_{alvo['id']}{suf}_LEGENDA.txt"
+    if args.out_name:
+        base_name = args.out_name
+    else:
+        suf = f"_{args.suffix}" if args.suffix else ""
+        base_name = f"PlantaoAprova_{alvo['id']}{suf}"
+    out_mp4 = out_dir / f"{base_name}.mp4"
+    out_txt = out_dir / f"{base_name}_LEGENDA.txt"
 
     gerar_video(
         questao_raw=alvo,
@@ -1121,6 +1130,7 @@ def main():
         titulo_video=args.titulo,
         hashtags_extras=args.hashtags,
         tags_extras=args.tags,
+        concurso_desc=args.concurso,
     )
 
 
