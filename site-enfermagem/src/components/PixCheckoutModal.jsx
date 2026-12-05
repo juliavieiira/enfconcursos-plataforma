@@ -200,33 +200,38 @@ export const PixCheckoutModal = ({ aberto, aoFechar, valor = 97.00 }) => {
         ) : (
           <>
             {/* Header com Abas */}
-            <div style={{ textAlign: 'center', marginBottom: '1.25rem' }}>
+            <div style={{ textAlign: 'center', marginBottom: '1.15rem', paddingTop: '0.35rem' }}>
               <div
                 style={{
                   display: 'inline-flex',
                   alignItems: 'center',
-                  gap: '0.4rem',
+                  gap: '0.35rem',
                   background: '#fef3c7',
-                  color: '#b45309',
-                  padding: '0.35rem 0.85rem',
+                  color: '#92400e',
+                  padding: '0.32rem 0.78rem',
                   borderRadius: '9999px',
-                  fontSize: '0.82rem',
+                  fontSize: '0.76rem',
                   fontWeight: 700,
-                  marginBottom: '0.6rem'
+                  marginBottom: '0.55rem',
+                  maxWidth: 'calc(100% - 2.5rem)'
                 }}
               >
-                <Sparkles size={14} />
+                <Sparkles size={13} style={{ flexShrink: 0 }} />
                 <span>ACESSO VITALÍCIO • ATÉ A POSSE</span>
               </div>
-              <h2 style={{ fontSize: '1.45rem', fontWeight: 800, color: '#0f172a', margin: '0 0 0.25rem' }}>
+              <h2 style={{ fontSize: '1.38rem', fontWeight: 800, color: '#18211e', margin: '0 0 0.3rem' }}>
                 Finalizar Assinatura VIP
               </h2>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', marginTop: '0.35rem' }}>
-                <span style={{ fontSize: '1.1rem', color: '#64748b', textDecoration: 'line-through' }}>R$ 197,00</span>
-                <span style={{ fontSize: '1.75rem', fontWeight: 800, color: '#0d9488' }}>
+              <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'center', flexWrap: 'wrap', gap: '0.45rem', marginTop: '0.25rem' }}>
+                <span style={{ fontSize: '0.98rem', color: '#64748b', textDecoration: 'line-through', whiteSpace: 'nowrap' }}>
+                  R$ 197,00
+                </span>
+                <span style={{ fontSize: '1.65rem', fontWeight: 800, color: '#064e3b', whiteSpace: 'nowrap' }}>
                   R$ {valor.toFixed(2).replace('.', ',')}
                 </span>
-                <span style={{ fontSize: '0.82rem', color: '#64748b', fontWeight: 600 }}>pagamento único</span>
+                <span style={{ fontSize: '0.8rem', color: '#515e59', fontWeight: 600, whiteSpace: 'nowrap' }}>
+                  pagamento único
+                </span>
               </div>
             </div>
 
@@ -235,11 +240,12 @@ export const PixCheckoutModal = ({ aberto, aoFechar, valor = 97.00 }) => {
               style={{
                 display: 'grid',
                 gridTemplateColumns: '1fr 1fr',
-                gap: '0.5rem',
-                background: '#f1f5f9',
-                padding: '0.35rem',
+                gap: '0.35rem',
+                background: '#f2ede3',
+                border: '1px solid #dfd8ca',
+                padding: '0.3rem',
                 borderRadius: '0.75rem',
-                marginBottom: '1.25rem'
+                marginBottom: '1.15rem'
               }}
             >
               <button
@@ -249,32 +255,23 @@ export const PixCheckoutModal = ({ aberto, aoFechar, valor = 97.00 }) => {
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  gap: '0.45rem',
-                  padding: '0.65rem',
+                  gap: '0.35rem',
+                  minWidth: 0,
+                  padding: '0.6rem 0.45rem',
                   borderRadius: '0.55rem',
                   fontWeight: 700,
-                  fontSize: '0.92rem',
+                  fontSize: '0.84rem',
                   border: 'none',
                   cursor: 'pointer',
                   transition: 'all 0.2s',
+                  whiteSpace: 'nowrap',
                   background: abaAtiva === 'pix' ? '#ffffff' : 'transparent',
-                  color: abaAtiva === 'pix' ? '#0d9488' : '#64748b',
-                  boxShadow: abaAtiva === 'pix' ? '0 2px 6px rgba(0,0,0,0.06)' : 'none'
+                  color: abaAtiva === 'pix' ? '#064e3b' : '#515e59',
+                  boxShadow: abaAtiva === 'pix' ? '0 2px 6px rgba(0,0,0,0.08)' : 'none'
                 }}
               >
-                <QrCode size={17} />
+                <QrCode size={16} style={{ flexShrink: 0 }} />
                 <span>PIX Instantâneo</span>
-                <span
-                  style={{
-                    fontSize: '0.7rem',
-                    background: '#ccfbf1',
-                    color: '#0f766e',
-                    padding: '1px 5px',
-                    borderRadius: '4px'
-                  }}
-                >
-                  Imediato
-                </span>
               </button>
 
               <button
@@ -284,21 +281,23 @@ export const PixCheckoutModal = ({ aberto, aoFechar, valor = 97.00 }) => {
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  gap: '0.45rem',
-                  padding: '0.65rem',
+                  gap: '0.35rem',
+                  minWidth: 0,
+                  padding: '0.6rem 0.45rem',
                   borderRadius: '0.55rem',
                   fontWeight: 700,
-                  fontSize: '0.92rem',
+                  fontSize: '0.84rem',
                   border: 'none',
                   cursor: 'pointer',
                   transition: 'all 0.2s',
+                  whiteSpace: 'nowrap',
                   background: abaAtiva === 'cartao' ? '#ffffff' : 'transparent',
-                  color: abaAtiva === 'cartao' ? '#0d9488' : '#64748b',
-                  boxShadow: abaAtiva === 'cartao' ? '0 2px 6px rgba(0,0,0,0.06)' : 'none'
+                  color: abaAtiva === 'cartao' ? '#064e3b' : '#515e59',
+                  boxShadow: abaAtiva === 'cartao' ? '0 2px 6px rgba(0,0,0,0.08)' : 'none'
                 }}
               >
-                <CreditCard size={17} />
-                <span>Cartão em até 12x</span>
+                <CreditCard size={16} style={{ flexShrink: 0 }} />
+                <span>Cartão até 12x</span>
               </button>
             </div>
 
