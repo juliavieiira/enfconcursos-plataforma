@@ -70,24 +70,36 @@ export const CardCheckoutBrick = ({
   const [erroCarregamento, setErroCarregamento] = useState('');
   const [erroPagamento, setErroPagamento] = useState('');
   const [statusAnalise, setStatusAnalise] = useState('');
+  const [tentativaMount, setTentativaMount] = useState(0);
 
   const propsRef = useRef({ user, contatoAluno, onAprovado });
   useEffect(() => {
     propsRef.current = { user, contatoAluno, onAprovado };
   }, [user, contatoAluno, onAprovado]);
 
-  const emailInicial =
+  const emailInicialRef = useRef(
     user?.email && !user.email.startsWith('tel_')
       ? user.email
       : contatoAluno && contatoAluno.includes('@')
         ? contatoAluno.trim()
-        : '';
+        : ''
+  );
 
   useEffect(() => {
     if (!publicKey) return;
 
     let cancelado = false;
+    let brickPronto = false;
     let brickController = null;
+
+    const timeoutId = setTimeout(() => {
+      if (!cancelado && !brickPronto) {
+        setCarregandoBrick(false);
+        setErroCarregamento(
+          'O formulário de cartão demorou para responder (pode ser cache antigo ou bloqueador de anúncios no navegador).'
+        );
+      }
+    }, 10000);
 
     const montarBrick = async () => {
       setCarregandoBrick(true);
@@ -106,6 +118,7 @@ export const CardCheckoutBrick = ({
           advancedFraudPrevention: true
         });
         const bricksBuilder = mp.bricks();
+        const emailInicial = emailInicialRef.current;
 
         const settings = {
           initialization: {
@@ -140,6 +153,8 @@ export const CardCheckoutBrick = ({
           },
           callbacks: {
             onReady: () => {
+              brickPronto = true;
+              clearTimeout(timeoutId);
               if (!cancelado) {
                 setCarregandoBrick(false);
               }
@@ -186,7 +201,8 @@ export const CardCheckoutBrick = ({
             },
             onError: (err) => {
               console.warn('[CardCheckoutBrick] Brick callback error:', err?.type || err?.message || err);
-              if (!cancelado && err?.type === 'critical') {
+              if (!cancelado && (!brickPronto || err?.type === 'critical')) {
+                clearTimeout(timeoutId);
                 setCarregandoBrick(false);
                 setErroCarregamento('Não foi possível iniciar o formulário de cartão nesta tela.');
               }
@@ -201,6 +217,7 @@ export const CardCheckoutBrick = ({
         }
       } catch (err) {
         console.error('[CardCheckoutBrick] Erro ao carregar Brick:', err);
+        clearTimeout(timeoutId);
         if (!cancelado) {
           setCarregandoBrick(false);
           setErroCarregamento(err?.message || 'Não foi possível abrir o formulário de cartão agora.');
@@ -212,6 +229,7 @@ export const CardCheckoutBrick = ({
 
     return () => {
       cancelado = true;
+      clearTimeout(timeoutId);
       if (brickController?.unmount) {
         try {
           brickController.unmount();
@@ -220,7 +238,7 @@ export const CardCheckoutBrick = ({
         }
       }
     };
-  }, [publicKey, valor, containerId, emailInicial]);
+  }, [publicKey, valor, containerId, tentativaMount]);
 
   return (
     <div className="animate-fade-in" style={{ textAlign: 'left' }}>
@@ -349,24 +367,45 @@ export const CardCheckoutBrick = ({
           <p style={{ color: '#7f1d1d', fontSize: '0.88rem', fontWeight: 600, marginBottom: '0.85rem' }}>
             {erroCarregamento}
           </p>
-          {onFallbackCheckoutPro && (
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.55rem', justifyContent: 'center' }}>
             <button
               type="button"
-              onClick={onFallbackCheckoutPro}
+              onClick={() => {
+                setErroCarregamento('');
+                setTentativaMount((n) => n + 1);
+              }}
               style={{
-                background: '#064e3b',
-                color: '#ffffff',
-                border: 'none',
+                background: '#ffffff',
+                color: '#064e3b',
+                border: '1px solid #064e3b',
                 borderRadius: '0.65rem',
-                padding: '0.75rem 1.35rem',
+                padding: '0.7rem 1.15rem',
                 fontWeight: 700,
-                fontSize: '0.9rem',
+                fontSize: '0.86rem',
                 cursor: 'pointer'
               }}
             >
-              Abrir Checkout Alternativo do Mercado Pago
+              Tentar Novamente
             </button>
-          )}
+            {onFallbackCheckoutPro && (
+              <button
+                type="button"
+                onClick={onFallbackCheckoutPro}
+                style={{
+                  background: '#064e3b',
+                  color: '#ffffff',
+                  border: 'none',
+                  borderRadius: '0.65rem',
+                  padding: '0.7rem 1.2rem',
+                  fontWeight: 700,
+                  fontSize: '0.86rem',
+                  cursor: 'pointer'
+                }}
+              >
+                Abrir Checkout Alternativo
+              </button>
+            )}
+          </div>
         </div>
       ) : (
         /* Container oficial onde o Mercado Pago injeta os campos criptografados PCI-DSS */
