@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../context/useAuth';
 import { gerarCobrancaPix, gerarCheckoutCartao } from '../services/pixPaymentService';
+import { CardCheckoutBrick } from './CardCheckoutBrick';
 import confetti from 'canvas-confetti';
 import {
   X,
@@ -23,13 +24,15 @@ export const PixCheckoutModal = ({ aberto, aoFechar, valor = 97.00 }) => {
   const [tentativaPix, setTentativaPix] = useState(0);
   const [carregandoCartao, setCarregandoCartao] = useState(false);
   const [erroCartao, setErroCartao] = useState('');
+  const [pagamentoCartaoAprovado, setPagamentoCartaoAprovado] = useState(false);
   const [copiado, setCopiado] = useState(false);
   const [contatoAluno, setContatoAluno] = useState('');
   const [tempoRestante, setTempoRestante] = useState(15 * 60); // 15 minutos
   const [abaAtiva, setAbaAtiva] = useState('pix'); // 'pix' | 'cartao'
 
+  const mpPublicKey = String(import.meta.env.VITE_MERCADOPAGO_PUBLIC_KEY || '').trim();
   const carregando = aberto && !dadosPix && !erroPix;
-  const isConfirmado = isVip;
+  const isConfirmado = isVip || pagamentoCartaoAprovado;
 
   const pollingIntervalRef = useRef(null);
   const jaDisparouConfetti = useRef(false);
@@ -586,34 +589,22 @@ export const PixCheckoutModal = ({ aberto, aoFechar, valor = 97.00 }) => {
                 )}
               </div>
             ) : (
-              /* Aba Cartão de Crédito */
-              <div style={{ padding: '1rem 0', textAlign: 'center' }} className="animate-fade-in">
-                <div
-                  style={{
-                    background: '#f8fafc',
-                    padding: '1.5rem',
-                    borderRadius: '1rem',
-                    border: '1px solid #e2e8f0',
-                    marginBottom: '1.25rem'
-                  }}
-                >
-                  <CreditCard size={40} color="#0f6b4e" style={{ marginBottom: '0.75rem' }} />
-                  <h3 style={{ fontSize: '1.15rem', fontWeight: 800, color: '#0f172a', marginBottom: '0.35rem' }}>
-                    Parcelamento no Cartão de Crédito
-                  </h3>
-                  <p style={{ color: '#64748b', fontSize: '0.92rem', marginBottom: '1rem' }}>
-                    Parcele seu Acesso Vitalício em até <strong>12x</strong> no ambiente oficial seguro do <strong>Mercado Pago</strong>, com liberação automática na hora!
-                  </p>
-                  {erroCartao && (
-                    <p style={{ color: '#b91c1c', fontSize: '0.85rem', marginBottom: '0.85rem', fontWeight: 600 }}>
-                      {erroCartao}
-                    </p>
-                  )}
-                  <button
-                    type="button"
-                    disabled={carregandoCartao}
-                    className="btn-primary"
-                    onClick={async () => {
+              /* Aba Cartão de Crédito — Checkout Transparente no Próprio Site (com fallback Checkout Pro) */
+              <div style={{ padding: '0.25rem 0' }} className="animate-fade-in">
+                {mpPublicKey ? (
+                  <CardCheckoutBrick
+                    publicKey={mpPublicKey}
+                    valor={valor}
+                    user={user}
+                    contatoAluno={contatoAluno}
+                    onAprovado={async () => {
+                      setPagamentoCartaoAprovado(true);
+                      if (recarregarPerfil) {
+                        await recarregarPerfil();
+                      }
+                    }}
+                    onTrocarParaPix={() => setAbaAtiva('pix')}
+                    onFallbackCheckoutPro={async () => {
                       setErroCartao('');
                       setCarregandoCartao(true);
                       try {
@@ -624,27 +615,71 @@ export const PixCheckoutModal = ({ aberto, aoFechar, valor = 97.00 }) => {
                         });
                         window.location.href = res.initPoint;
                       } catch (err) {
-                        setErroCartao(err?.message || 'Erro ao abrir checkout de cartão. Tente novamente.');
+                        setErroCartao(err?.message || 'Erro ao abrir checkout alternativo. Tente novamente.');
                         setCarregandoCartao(false);
                       }
                     }}
+                  />
+                ) : (
+                  <div
                     style={{
-                      padding: '0.85rem 1.75rem',
-                      fontSize: '0.95rem',
-                      fontWeight: 700,
-                      background: carregandoCartao ? '#64748b' : '#0f6b4e',
-                      borderRadius: '0.65rem',
-                      cursor: carregandoCartao ? 'wait' : 'pointer'
+                      background: '#faf7f0',
+                      padding: '1.5rem',
+                      borderRadius: '1rem',
+                      border: '1px solid #dfd8ca',
+                      marginBottom: '1rem',
+                      textAlign: 'center'
                     }}
                   >
-                    <span>
-                      {carregandoCartao ? 'Abrindo Checkout Mercado Pago...' : 'Pagar com Cartão em até 12x'}
-                    </span>
-                  </button>
-                  <p style={{ color: '#64748b', fontSize: '0.78rem', marginTop: '0.75rem' }}>
-                    Aceita Visa, Mastercard, Elo, Amex e Hipercard • Ambiente 100% criptografado
-                  </p>
-                </div>
+                    <CreditCard size={40} color="#064e3b" style={{ marginBottom: '0.75rem' }} />
+                    <h3 style={{ fontSize: '1.15rem', fontWeight: 800, color: '#18211e', marginBottom: '0.35rem' }}>
+                      Parcelamento no Cartão de Crédito
+                    </h3>
+                    <p style={{ color: '#515e59', fontSize: '0.92rem', marginBottom: '1rem' }}>
+                      Parcele seu Acesso Vitalício em até <strong>12x</strong> no ambiente oficial seguro do <strong>Mercado Pago</strong>, com liberação automática na hora!
+                    </p>
+                    {erroCartao && (
+                      <p style={{ color: '#b91c1c', fontSize: '0.85rem', marginBottom: '0.85rem', fontWeight: 600 }}>
+                        {erroCartao}
+                      </p>
+                    )}
+                    <button
+                      type="button"
+                      disabled={carregandoCartao}
+                      className="btn-primary"
+                      onClick={async () => {
+                        setErroCartao('');
+                        setCarregandoCartao(true);
+                        try {
+                          const res = await gerarCheckoutCartao({
+                            user,
+                            valor,
+                            contato: contatoAluno
+                          });
+                          window.location.href = res.initPoint;
+                        } catch (err) {
+                          setErroCartao(err?.message || 'Erro ao abrir checkout de cartão. Tente novamente.');
+                          setCarregandoCartao(false);
+                        }
+                      }}
+                      style={{
+                        padding: '0.85rem 1.75rem',
+                        fontSize: '0.95rem',
+                        fontWeight: 700,
+                        background: carregandoCartao ? '#64748b' : '#064e3b',
+                        borderRadius: '0.65rem',
+                        cursor: carregandoCartao ? 'wait' : 'pointer'
+                      }}
+                    >
+                      <span>
+                        {carregandoCartao ? 'Abrindo Checkout Mercado Pago...' : 'Pagar com Cartão em até 12x'}
+                      </span>
+                    </button>
+                    <p style={{ color: '#64748b', fontSize: '0.78rem', marginTop: '0.75rem' }}>
+                      Aceita Visa, Mastercard, Elo, Amex e Hipercard • Ambiente 100% criptografado
+                    </p>
+                  </div>
+                )}
               </div>
             )}
 

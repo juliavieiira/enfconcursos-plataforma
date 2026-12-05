@@ -141,7 +141,7 @@ export async function gerarCobrancaPix({ user, valor = 97.00, contato }) {
 }
 
 /**
- * Cria link oficial de Checkout Seguro Mercado Pago para Cartão de Crédito (até 12x)
+ * Cria link oficial de Checkout Seguro Mercado Pago para Cartão de Crédito (até 12x) — Fallback Checkout Pro
  */
 export async function gerarCheckoutCartao({ user, valor = 97.00, contato }) {
   const emailAluno =
@@ -163,6 +163,44 @@ export async function gerarCheckoutCartao({ user, valor = 97.00, contato }) {
   const data = await res.json().catch(() => ({}));
   if (!res.ok || !data.initPoint) {
     throw new Error(data?.error || 'Não foi possível abrir o checkout de cartão agora.');
+  }
+
+  return data;
+}
+
+/**
+ * Processa pagamento transparente com Cartão de Crédito (até 12x) usando token PCI-DSS do Card Payment Brick
+ * Os dados sensíveis do cartão nunca passam pelo nosso servidor.
+ */
+export async function processarPagamentoCartaoTransparente({ cardFormData, user, contato, deviceId }) {
+  const emailPayer =
+    cardFormData?.payer?.email ||
+    user?.email ||
+    (contato && contato.includes('@') ? contato : '');
+  const nomeAluno = user?.user_metadata?.nome || 'Aluno Plantão Aprova';
+
+  const res = await fetch('/api/criar-pagamento-cartao', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      userId: user?.id || null,
+      email: emailPayer,
+      nome: nomeAluno,
+      token: cardFormData?.token,
+      issuer_id: cardFormData?.issuer_id,
+      payment_method_id: cardFormData?.payment_method_id,
+      installments: cardFormData?.installments,
+      payer: {
+        email: emailPayer,
+        identification: cardFormData?.payer?.identification || null
+      },
+      deviceId: deviceId || ''
+    })
+  });
+
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data?.error || 'Não foi possível aprovar o pagamento com este cartão.');
   }
 
   return data;
