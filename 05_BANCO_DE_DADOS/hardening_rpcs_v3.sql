@@ -62,7 +62,9 @@ BEGIN
 END;
 $$;
 
--- 3. Limite de tamanho em colunas editáveis pelo usuário (bloqueia Storage DoS)
+-- 3. Garante coluna whatsapp e aplica limite de tamanho (bloqueia Storage DoS)
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS whatsapp TEXT;
+
 ALTER TABLE public.profiles DROP CONSTRAINT IF EXISTS profiles_nome_len_check;
 ALTER TABLE public.profiles
   ADD CONSTRAINT profiles_nome_len_check CHECK (char_length(nome) <= 120);
