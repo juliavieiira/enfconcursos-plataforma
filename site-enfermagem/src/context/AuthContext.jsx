@@ -224,7 +224,7 @@ export const AuthProvider = ({ children }) => {
     }
   };
 
-  const cadastrar = async (nome, identificador, password, tipoCanal = 'email', whatsappInformado = '') => {
+  const cadastrar = async (nome, identificador, password, tipoCanal = 'email', whatsappInformado = '', captchaToken = '') => {
     const raw = String(identificador || '').trim();
     const digitosId = raw.replace(/\D/g, '');
     const digitosWpp = String(whatsappInformado || '').replace(/\D/g, '').slice(0, 11);
@@ -250,6 +250,7 @@ export const AuthProvider = ({ children }) => {
       email: emailFinal,
       password,
       options: {
+        ...(captchaToken ? { captchaToken } : {}),
         data: {
           nome,
           whatsapp: whatsappFinal,
@@ -275,7 +276,7 @@ export const AuthProvider = ({ children }) => {
     return data;
   };
 
-  const login = async (identificadorOuEmail, password) => {
+  const login = async (identificadorOuEmail, password, captchaToken = '') => {
     const raw = String(identificadorOuEmail || '').trim();
     const digitos = raw.replace(/\D/g, '');
     const isTelefone = !raw.includes('@') && digitos.length >= 10;
@@ -283,11 +284,12 @@ export const AuthProvider = ({ children }) => {
 
     let { data, error } = await supabase.auth.signInWithPassword({
       email: emailFinal,
-      password
+      password,
+      ...(captchaToken ? { options: { captchaToken } } : {})
     });
 
     // Fallback retrocompatível para contas de telefone criadas antes da troca de marca
-    if (error && isTelefone) {
+    if (error && isTelefone && !captchaToken) {
       const fallbackRes = await supabase.auth.signInWithPassword({
         email: `tel_${digitos}@aluno.enfconcursos.com.br`,
         password
@@ -348,9 +350,10 @@ export const AuthProvider = ({ children }) => {
     setProfile(null);
   };
 
-  const recuperarSenha = async (email) => {
+  const recuperarSenha = async (email, captchaToken = '') => {
     const { data, error } = await supabase.auth.resetPasswordForEmail(email, {
-      redirectTo: window.location.origin
+      redirectTo: window.location.origin,
+      ...(captchaToken ? { captchaToken } : {})
     });
     if (error) throw error;
     return data;

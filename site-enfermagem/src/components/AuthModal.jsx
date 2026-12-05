@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/useAuth';
+import { TurnstileWidget } from './TurnstileWidget';
 import { X, Lock, Mail, User, Phone, ArrowRight, CheckCircle2, AlertCircle, KeyRound, Sparkles, Crown } from 'lucide-react';
 
 const LOCKOUT_KEY = 'pa_auth_lockout_v1';
@@ -123,6 +124,9 @@ const traduzirErroSupabase = (msg = '') => {
   if (m.includes('rate limit') || m.includes('too many requests') || m.includes('over_email_send_rate_limit')) {
     return 'Muitas tentativas em pouco tempo por segurança. Aguarde alguns minutos e tente novamente.';
   }
+  if (m.includes('captcha')) {
+    return 'Verificação anti-robô expirada ou inválida. Aguarde a caixinha recarregar e tente novamente.';
+  }
   if (m.includes('network') || m.includes('fetch')) {
     return 'Falha na conexão com o servidor. Verifique sua internet e tente novamente.';
   }
@@ -156,6 +160,10 @@ export const AuthModal = () => {
   const [identificador, setIdentificador] = useState('');
   const [senha, setSenha] = useState('');
   const [confirmarSenha, setConfirmarSenha] = useState('');
+
+  const turnstileSiteKey = String(import.meta.env.VITE_TURNSTILE_SITE_KEY || '').trim();
+  const [captchaToken, setCaptchaToken] = useState('');
+  const [turnstileResetKey, setTurnstileResetKey] = useState(0);
 
   const [carregando, setCarregando] = useState(false);
   const [mensagemErro, setMensagemErro] = useState('');
@@ -195,6 +203,7 @@ export const AuthModal = () => {
     setWhatsapp('');
     setSenha('');
     setConfirmarSenha('');
+    setCaptchaToken('');
     if (cancelouCheckout && checkoutPendente) {
       limparCheckoutPendente();
     }
@@ -209,6 +218,8 @@ export const AuthModal = () => {
     setWhatsapp('');
     setSenha('');
     setConfirmarSenha('');
+    setCaptchaToken('');
+    setTurnstileResetKey((k) => k + 1);
   };
 
   const handleSubmit = async (e) => {
@@ -224,6 +235,11 @@ export const AuthModal = () => {
         setMensagemErro(`Muitas tentativas incorretas. Por segurança, aguarde ${formatarContagem(restante)} ou clique em "Esqueceu a senha?".`);
         return;
       }
+    }
+
+    if (turnstileSiteKey && !captchaToken) {
+      setMensagemErro('Por favor, aguarde a verificação anti-robô concluir antes de continuar.');
+      return;
     }
 
     setCarregando(true);
@@ -248,7 +264,7 @@ export const AuthModal = () => {
         }
         if (senha !== confirmarSenha) throw new Error('As senhas digitadas não coincidem.');
 
-        await cadastrar(nome.trim(), rawId, senha, 'email', whatsapp.trim());
+        await cadastrar(nome.trim(), rawId, senha, 'email', whatsapp.trim(), captchaToken);
         limparLockout();
         setSegundosBloqueio(0);
         setMensagemSucesso(
@@ -260,7 +276,7 @@ export const AuthModal = () => {
       } else if (modo === 'login') {
         if (!rawId) throw new Error('Por favor, informe seu e-mail ou telefone.');
         if (!senha) throw new Error('Por favor, informe sua senha.');
-        await login(rawId, senha);
+        await login(rawId, senha, captchaToken);
         limparLockout();
         setSegundosBloqueio(0);
         setMensagemSucesso(
@@ -274,10 +290,14 @@ export const AuthModal = () => {
         if (isTelefone) {
           throw new Error('A recuperação automática é enviada por e-mail. Caso seu cadastro seja por Telefone, entre em contato com o suporte.');
         }
-        await recuperarSenha(rawId);
+        await recuperarSenha(rawId, captchaToken);
         setMensagemSucesso('Instruções de recuperação enviadas para o seu e-mail!');
       }
     } catch (err) {
+      if (turnstileSiteKey) {
+        setCaptchaToken('');
+        setTurnstileResetKey((k) => k + 1);
+      }
       if (modo === 'login') {
         const prev = lerLockout();
         const novasFalhas = prev.falhas + 1;
@@ -630,6 +650,15 @@ export const AuthModal = () => {
                 />
               </div>
             </div>
+          )}
+
+          {turnstileSiteKey && (
+            <TurnstileWidget
+              siteKey={turnstileSiteKey}
+              resetKey={turnstileResetKey}
+              onToken={(token) => setCaptchaToken(token)}
+              onError={() => setMensagemErro('Não foi possível validar o verificador anti-robô. Recarregue e tente novamente.')}
+            />
           )}
 
           <button
