@@ -407,14 +407,21 @@ const devProxyFetch = async (input, init = {}) => {
   throw new TypeError('O bridge /api/sb do servidor de desenvolvimento não respondeu.');
 };
 
-// Inicializa cliente real se variáveis existirem, senão ativa o mock com persistência local
+// Inicializa cliente real com PKCE (padrão OAuth 2.0 seguro) se variáveis existirem
+const supabaseAuthOptions = {
+  flowType: 'pkce',
+  autoRefreshToken: true,
+  persistSession: true,
+  detectSessionInUrl: true
+};
+
 export const supabase = isSupabaseConfigured()
   ? createClient(
       supabaseUrl,
       supabaseAnonKey,
       import.meta.env.DEV && typeof window !== 'undefined'
-        ? { global: { fetch: devProxyFetch } }
-        : undefined
+        ? { auth: supabaseAuthOptions, global: { fetch: devProxyFetch } }
+        : { auth: supabaseAuthOptions }
     )
   : new MockSupabaseClient();
 

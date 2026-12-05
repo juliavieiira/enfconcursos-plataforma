@@ -17,7 +17,7 @@ const traduzirErroSupabase = (msg = '') => {
     return 'Este e-mail já está cadastrado. Faça login ou solicite recuperação de senha.';
   }
   if (m.includes('password should be at least')) {
-    return 'A senha deve conter no mínimo 6 caracteres.';
+    return 'A senha deve conter no mínimo 8 caracteres com letras e números.';
   }
   if (m.includes('email not confirmed')) {
     return 'E-mail ainda não confirmado. Verifique sua caixa de entrada e spam.';
@@ -31,7 +31,11 @@ const traduzirErroSupabase = (msg = '') => {
   if (m.includes('network') || m.includes('fetch')) {
     return 'Falha na conexão com o servidor. Verifique sua internet e tente novamente.';
   }
-  return msg || 'Ocorreu um erro ao processar sua solicitação.';
+  // Preserva mensagens de validação amigáveis em português; oculta erros técnicos crus do servidor
+  if (m.startsWith('por favor') || m.startsWith('a senha') || m.startsWith('as senhas') || m.startsWith('o link') || m.startsWith('a recuperação')) {
+    return msg;
+  }
+  return 'Não foi possível concluir o acesso agora. Verifique seus dados e tente novamente.';
 };
 
 export const AuthModal = () => {
@@ -135,7 +139,9 @@ export const AuthModal = () => {
         if (!isTelefone && (!rawId.includes('@') || !rawId.includes('.'))) {
           throw new Error('Por favor, informe um e-mail válido.');
         }
-        if (senha.length < 6) throw new Error('A senha deve ter pelo menos 6 caracteres.');
+        if (senha.length < 8 || !/[A-Za-z]/.test(senha) || !/\d/.test(senha)) {
+          throw new Error('A senha deve ter pelo menos 8 caracteres, contendo letras e números.');
+        }
         if (senha !== confirmarSenha) throw new Error('As senhas digitadas não coincidem.');
 
         const res = await cadastrar(nome.trim(), rawId, senha, isTelefone ? 'telefone' : 'email');

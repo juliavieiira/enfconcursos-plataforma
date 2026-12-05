@@ -256,19 +256,13 @@ export const AuthProvider = ({ children }) => {
   };
 
   const loginComGoogle = async () => {
-    const supabaseUrl = import.meta.env.VITE_SUPABASE_URL || 'https://nvbmpzpuqbdxlhkdxyri.supabase.co';
-    const isIframe = window.self !== window.top;
-    const targetUrl = `${supabaseUrl}/auth/v1/authorize?provider=google&redirect_to=${encodeURIComponent(window.location.origin)}`;
-
-    if (isIframe) {
-      // Abre diretamente a URL de autenticação na ação do usuário (evita página em branco de about:blank no Safari)
-      const popup = window.open(targetUrl, 'google_auth_popup', 'width=540,height=680,status=no,toolbar=no,menubar=no');
-      if (!popup || popup.closed) {
-        window.location.href = targetUrl;
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider: 'google',
+      options: {
+        redirectTo: window.location.origin
       }
-    } else {
-      window.location.href = targetUrl;
-    }
+    });
+    if (error) throw error;
   };
 
   const enviarLinkMagico = async (email) => {
@@ -304,7 +298,9 @@ export const AuthProvider = ({ children }) => {
   };
 
   const recuperarSenha = async (email) => {
-    const { data, error } = await supabase.auth.resetPasswordForEmail(email);
+    const { data, error } = await supabase.auth.resetPasswordForEmail(email, {
+      redirectTo: window.location.origin
+    });
     if (error) throw error;
     return data;
   };
