@@ -55,11 +55,20 @@ export const AuthProvider = ({ children }) => {
       }
 
       const googleName = authUser.user_metadata?.full_name || authUser.user_metadata?.name || authUser.user_metadata?.nome;
+      const metaWhatsapp = authUser.user_metadata?.whatsapp || '';
 
       if (data) {
+        const updates = {};
         if (googleName && (!data.nome || data.nome === authUser.email.split('@')[0])) {
           data.nome = googleName;
-          supabase.from('profiles').update({ nome: googleName }).eq('id', authUser.id).catch(() => {});
+          updates.nome = googleName;
+        }
+        if (metaWhatsapp && !data.whatsapp) {
+          data.whatsapp = metaWhatsapp;
+          updates.whatsapp = metaWhatsapp;
+        }
+        if (Object.keys(updates).length > 0) {
+          supabase.from('profiles').update(updates).eq('id', authUser.id).catch(() => {});
         }
         setProfile(data);
         // Sincroniza contador diário se último acesso foi hoje
@@ -187,19 +196,26 @@ export const AuthProvider = ({ children }) => {
     }
   };
 
-  const cadastrar = async (nome, identificador, password, tipoCanal = 'email') => {
+  const cadastrar = async (nome, identificador, password, tipoCanal = 'email', whatsappInformado = '') => {
     const raw = String(identificador || '').trim();
-    const digitos = raw.replace(/\D/g, '');
-    let emailFinal = raw.toLowerCase();
-    let whatsappFinal = null;
+    const digitosId = raw.replace(/\D/g, '');
+    const digitosWpp = String(whatsappInformado || '').replace(/\D/g, '').slice(0, 11);
 
-    if (tipoCanal === 'telefone' || (!raw.includes('@') && digitos.length >= 10)) {
-      emailFinal = `tel_${digitos}@aluno.plantaoaprova.com.br`;
-      const ddd = digitos.slice(0, 2);
-      const num = digitos.slice(2);
-      whatsappFinal = digitos.length === 11
+    const formatarBr = (digs) => {
+      if (digs.length < 10) return null;
+      const ddd = digs.slice(0, 2);
+      const num = digs.slice(2);
+      return digs.length === 11
         ? `(${ddd}) ${num.slice(0, 5)}-${num.slice(5)}`
         : `(${ddd}) ${num.slice(0, 4)}-${num.slice(4)}`;
+    };
+
+    let emailFinal = raw.toLowerCase();
+    let whatsappFinal = formatarBr(digitosWpp);
+
+    if (tipoCanal === 'telefone' || (!raw.includes('@') && digitosId.length >= 10)) {
+      emailFinal = `tel_${digitosId}@aluno.plantaoaprova.com.br`;
+      whatsappFinal = formatarBr(digitosId);
     }
 
     const { data, error } = await supabase.auth.signUp({
@@ -209,7 +225,7 @@ export const AuthProvider = ({ children }) => {
         data: {
           nome,
           whatsapp: whatsappFinal,
-          tipo_cadastro: whatsappFinal ? 'telefone' : 'email'
+          tipo_cadastro: emailFinal.startsWith('tel_') ? 'telefone' : 'email_whatsapp'
         }
       }
     });

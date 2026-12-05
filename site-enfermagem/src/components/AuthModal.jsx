@@ -49,8 +49,9 @@ export const AuthModal = () => {
   const [modoOverride, setModoOverride] = useState(null);
   const modo = modoOverride !== null ? modoOverride : (modalAuthModo || 'login');
 
-  const [tipoCanal, setTipoCanal] = useState('email'); // 'email' | 'telefone' (E-mail priorizado para vínculo direto com VIP/recibo)
+  const [tipoCanal, setTipoCanal] = useState('email'); // usado na aba Login ('email' | 'telefone')
   const [nome, setNome] = useState('');
+  const [whatsapp, setWhatsapp] = useState('');
   const [identificador, setIdentificador] = useState('');
   const [senha, setSenha] = useState('');
   const [confirmarSenha, setConfirmarSenha] = useState('');
@@ -60,19 +61,13 @@ export const AuthModal = () => {
   const [mensagemSucesso, setMensagemSucesso] = useState('');
 
   // Formatação automática para números brasileiros (DD) 9XXXX-XXXX
-  const handleFormatTelefone = (valorBruto) => {
+  const formatarTelefoneBr = (valorBruto) => {
     const digitos = valorBruto.replace(/\D/g, '').slice(0, 11);
-    let formatado = digitos;
-    if (digitos.length > 2 && digitos.length <= 6) {
-      formatado = `(${digitos.slice(0, 2)}) ${digitos.slice(2)}`;
-    } else if (digitos.length > 6 && digitos.length <= 10) {
-      formatado = `(${digitos.slice(0, 2)}) ${digitos.slice(2, 6)}-${digitos.slice(6)}`;
-    } else if (digitos.length > 10) {
-      formatado = `(${digitos.slice(0, 2)}) ${digitos.slice(2, 7)}-${digitos.slice(7, 11)}`;
-    } else if (digitos.length > 0) {
-      formatado = `(${digitos}`;
-    }
-    setIdentificador(formatado);
+    if (digitos.length > 10) return `(${digitos.slice(0, 2)}) ${digitos.slice(2, 7)}-${digitos.slice(7, 11)}`;
+    if (digitos.length > 6) return `(${digitos.slice(0, 2)}) ${digitos.slice(2, 6)}-${digitos.slice(6)}`;
+    if (digitos.length > 2) return `(${digitos.slice(0, 2)}) ${digitos.slice(2)}`;
+    if (digitos.length > 0) return `(${digitos}`;
+    return '';
   };
 
   if (!modalAuthAberto) return null;
@@ -82,6 +77,7 @@ export const AuthModal = () => {
     setMensagemErro('');
     setMensagemSucesso('');
     setIdentificador('');
+    setWhatsapp('');
     setSenha('');
     setConfirmarSenha('');
     if (cancelouCheckout && checkoutPendente) {
@@ -95,6 +91,7 @@ export const AuthModal = () => {
     setMensagemErro('');
     setMensagemSucesso('');
     setIdentificador('');
+    setWhatsapp('');
     setSenha('');
     setConfirmarSenha('');
   };
@@ -111,20 +108,20 @@ export const AuthModal = () => {
       const isTelefone = tipoCanal === 'telefone' || (!rawId.includes('@') && digitos.length >= 10);
 
       if (modo === 'cadastro') {
+        const wppDigitos = whatsapp.replace(/\D/g, '');
         if (!nome.trim()) throw new Error('Por favor, informe seu nome completo.');
-        if (!rawId) throw new Error('Por favor, informe seu e-mail ou telefone.');
-        if (isTelefone && digitos.length < 10) {
-          throw new Error('Por favor, informe um número de telefone com DDD válido (ex: 11 99999-9999).');
+        if (wppDigitos.length < 10) {
+          throw new Error('Por favor, informe seu WhatsApp com DDD válido (ex: (11) 99999-9999).');
         }
-        if (!isTelefone && (!rawId.includes('@') || !rawId.includes('.'))) {
-          throw new Error('Por favor, informe um e-mail válido.');
+        if (!rawId || !rawId.includes('@') || !rawId.includes('.')) {
+          throw new Error('Por favor, informe um e-mail válido para acesso e recuperação de senha.');
         }
         if (senha.length < 8 || !/[A-Za-z]/.test(senha) || !/\d/.test(senha)) {
           throw new Error('A senha deve ter pelo menos 8 caracteres, contendo letras e números.');
         }
         if (senha !== confirmarSenha) throw new Error('As senhas digitadas não coincidem.');
 
-        await cadastrar(nome.trim(), rawId, senha, isTelefone ? 'telefone' : 'email');
+        await cadastrar(nome.trim(), rawId, senha, 'email', whatsapp.trim());
         setMensagemSucesso(
           checkoutPendente
             ? 'Conta criada! Abrindo o pagamento seguro do seu Acesso VIP...'
@@ -336,32 +333,53 @@ export const AuthModal = () => {
         {/* Formulário Seguro com Senha */}
         <form onSubmit={handleSubmit} className="auth-form">
           {modo === 'cadastro' && (
-            <div className="auth-input-group">
-              <label>Nome Completo</label>
-              <div className="auth-input-wrapper">
-                <User size={18} className="input-icon" />
-                <input
-                  type="text"
-                  placeholder="Ex: Dra. Mariana Costa"
-                  value={nome}
-                  onChange={(e) => setNome(e.target.value)}
-                  required
-                />
+            <>
+              <div className="auth-input-group">
+                <label>Nome Completo</label>
+                <div className="auth-input-wrapper">
+                  <User size={18} className="input-icon" />
+                  <input
+                    type="text"
+                    placeholder="Ex: Dra. Mariana Costa"
+                    value={nome}
+                    onChange={(e) => setNome(e.target.value)}
+                    required
+                  />
+                </div>
               </div>
-            </div>
+
+              <div className="auth-input-group">
+                <label>WhatsApp (com DDD)</label>
+                <div className="auth-input-wrapper">
+                  <Phone size={18} className="input-icon phone" />
+                  <input
+                    type="tel"
+                    placeholder="(11) 99999-9999"
+                    value={whatsapp}
+                    onChange={(e) => setWhatsapp(formatarTelefoneBr(e.target.value))}
+                    required
+                  />
+                </div>
+                <span className="auth-helper-note">
+                  Para avisos de editais, simulados extras e suporte VIP rápido.
+                </span>
+              </div>
+            </>
           )}
 
-          {/* CAMPO UNIFICADO: E-MAIL OU TELEFONE */}
+          {/* CAMPO DE E-MAIL (no cadastro/recuperação) OU E-MAIL/TELEFONE (no login) */}
           <div className="auth-input-group">
             <div className="label-with-action">
               <label>
                 {modo === 'recuperar'
                   ? 'E-mail Cadastrado'
+                  : modo === 'cadastro'
+                  ? 'E-mail'
                   : tipoCanal === 'telefone'
                   ? 'Telefone (com DDD)'
                   : 'E-mail'}
               </label>
-              {modo !== 'recuperar' && (
+              {modo === 'login' && (
                 <div className="channel-switch-pills">
                   <button
                     type="button"
@@ -390,14 +408,14 @@ export const AuthModal = () => {
             </div>
 
             <div className="auth-input-wrapper">
-              {tipoCanal === 'telefone' && modo !== 'recuperar' ? (
+              {modo === 'login' && tipoCanal === 'telefone' ? (
                 <>
                   <Phone size={18} className="input-icon phone" />
                   <input
                     type="tel"
                     placeholder="(11) 99999-9999"
                     value={identificador}
-                    onChange={(e) => handleFormatTelefone(e.target.value)}
+                    onChange={(e) => setIdentificador(formatarTelefoneBr(e.target.value))}
                     required
                   />
                 </>
