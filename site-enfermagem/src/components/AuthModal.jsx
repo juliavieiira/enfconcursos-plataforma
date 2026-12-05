@@ -1,6 +1,45 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/useAuth';
 import { X, Lock, Mail, User, Phone, ArrowRight, CheckCircle2, AlertCircle, KeyRound, Sparkles, Crown } from 'lucide-react';
+
+const LOCKOUT_KEY = 'pa_auth_lockout_v1';
+const MAX_TENTATIVAS_LOGIN = 5;
+const DURACOES_BLOQUEIO_SEG = [120, 300, 900]; // 2 min -> 5 min -> 15 min
+
+function lerLockout() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(LOCKOUT_KEY) || '{}');
+    return {
+      falhas: Number(raw.falhas) || 0,
+      bloqueadoAte: Number(raw.bloqueadoAte) || 0,
+      nivel: Number(raw.nivel) || 0
+    };
+  } catch {
+    return { falhas: 0, bloqueadoAte: 0, nivel: 0 };
+  }
+}
+
+function salvarLockout(estado) {
+  try {
+    localStorage.setItem(LOCKOUT_KEY, JSON.stringify(estado));
+  } catch {
+    // ignora erro de storage
+  }
+}
+
+function limparLockout() {
+  try {
+    localStorage.removeItem(LOCKOUT_KEY);
+  } catch {
+    // ignora erro de storage
+  }
+}
+
+function formatarContagem(seg) {
+  const m = Math.floor(seg / 60);
+  const s = seg % 60;
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
 
 const DOMINIOS_DESCARTAVEIS = new Set([
   'teste.com', 'teste.com.br', 'test.com', 'fake.com', 'fake.com.br',
@@ -121,6 +160,20 @@ export const AuthModal = () => {
   const [carregando, setCarregando] = useState(false);
   const [mensagemErro, setMensagemErro] = useState('');
   const [mensagemSucesso, setMensagemSucesso] = useState('');
+  const [segundosBloqueio, setSegundosBloqueio] = useState(() => {
+    const { bloqueadoAte } = lerLockout();
+    return Math.max(0, Math.ceil((bloqueadoAte - Date.now()) / 1000));
+  });
+
+  useEffect(() => {
+    if (segundosBloqueio <= 0) return;
+    const timer = setInterval(() => {
+      const { bloqueadoAte } = lerLockout();
+      const restante = Math.max(0, Math.ceil((bloqueadoAte - Date.now()) / 1000));
+      setSegundosBloqueio(restante);
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [segundosBloqueio]);
 
   // Formatação automática para números brasileiros (DD) 9XXXX-XXXX
   const formatarTelefoneBr = (valorBruto) => {
@@ -162,6 +215,17 @@ export const AuthModal = () => {
     e.preventDefault();
     setMensagemErro('');
     setMensagemSucesso('');
+
+    if (modo === 'login') {
+      const estadoAtual = lerLockout();
+      const restante = Math.max(0, Math.ceil((estadoAtual.bloqueadoAte - Date.now()) / 1000));
+      if (restante > 0) {
+        setSegundosBloqueio(restante);
+        setMensagemErro(`Muitas tentativas incorretas. Por segurança, aguarde ${formatarContagem(restante)} ou clique em "Esqueceu a senha?".`);
+        return;
+      }
+    }
+
     setCarregando(true);
 
     try {
@@ -185,6 +249,8 @@ export const AuthModal = () => {
         if (senha !== confirmarSenha) throw new Error('As senhas digitadas não coincidem.');
 
         await cadastrar(nome.trim(), rawId, senha, 'email', whatsapp.trim());
+        limparLockout();
+        setSegundosBloqueio(0);
         setMensagemSucesso(
           checkoutPendente
             ? 'Conta criada! Abrindo o pagamento seguro do seu Acesso VIP...'
@@ -195,6 +261,8 @@ export const AuthModal = () => {
         if (!rawId) throw new Error('Por favor, informe seu e-mail ou telefone.');
         if (!senha) throw new Error('Por favor, informe sua senha.');
         await login(rawId, senha);
+        limparLockout();
+        setSegundosBloqueio(0);
         setMensagemSucesso(
           checkoutPendente
             ? 'Login confirmado! Abrindo o pagamento seguro do seu Acesso VIP...'
@@ -210,7 +278,31 @@ export const AuthModal = () => {
         setMensagemSucesso('Instruções de recuperação enviadas para o seu e-mail!');
       }
     } catch (err) {
-      setMensagemErro(traduzirErroSupabase(err?.message));
+      if (modo === 'login') {
+        const prev = lerLockout();
+        const novasFalhas = prev.falhas + 1;
+        if (novasFalhas >= MAX_TENTATIVAS_LOGIN) {
+          const idx = Math.min(prev.nivel, DURACOES_BLOQUEIO_SEG.length - 1);
+          const duracao = DURACOES_BLOQUEIO_SEG[idx];
+          const bloqueadoAte = Date.now() + duracao * 1000;
+          salvarLockout({ falhas: 0, bloqueadoAte, nivel: prev.nivel + 1 });
+          setSegundosBloqueio(duracao);
+          setMensagemErro(
+            `Muitas tentativas incorretas (${MAX_TENTATIVAS_LOGIN} erros). Por segurança, o login foi bloqueado por ${formatarContagem(duracao)}. Use "Esqueceu a senha?" se precisar redefinir.`
+          );
+        } else {
+          salvarLockout({ falhas: novasFalhas, bloqueadoAte: 0, nivel: prev.nivel });
+          const restantes = MAX_TENTATIVAS_LOGIN - novasFalhas;
+          const msgBase = traduzirErroSupabase(err?.message);
+          setMensagemErro(
+            restantes <= 2
+              ? `${msgBase} (${restantes} tentativa${restantes === 1 ? '' : 's'} restante${restantes === 1 ? '' : 's'} antes do bloqueio temporário.)`
+              : msgBase
+          );
+        }
+      } else {
+        setMensagemErro(traduzirErroSupabase(err?.message));
+      }
     } finally {
       setCarregando(false);
     }
@@ -540,9 +632,18 @@ export const AuthModal = () => {
             </div>
           )}
 
-          <button type="submit" className="btn-auth-submit" disabled={carregando}>
+          <button
+            type="submit"
+            className="btn-auth-submit"
+            disabled={carregando || (modo === 'login' && segundosBloqueio > 0)}
+          >
             {carregando ? (
               <span>Processando...</span>
+            ) : modo === 'login' && segundosBloqueio > 0 ? (
+              <>
+                <Lock size={16} />
+                <span>Aguarde {formatarContagem(segundosBloqueio)} para tentar novamente</span>
+              </>
             ) : modo === 'login' ? (
               <>
                 <span>{checkoutPendente ? 'Entrar e Ir para Pagamento' : 'Entrar na Minha Conta'}</span>
