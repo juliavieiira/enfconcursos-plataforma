@@ -3017,23 +3017,6 @@
   color: #64748b;
 }
 
-.btn-toggle-test-vip {
-  background: none;
-  border: 1px dashed #cbd5e1;
-  padding: 0.35rem 0.75rem;
-  border-radius: 9999px;
-  font-size: 0.72rem;
-  color: #64748b;
-  cursor: pointer;
-  transition: all 0.2s ease;
-}
-
-.btn-toggle-test-vip:hover {
-  border-color: #f59e0b;
-  color: #b45309;
-  background: #fffbeb;
-}
-
 /* Barra de Cota Diária na tela de Questões — Papel Editorial Quente */
 .quota-banner {
   display: flex;

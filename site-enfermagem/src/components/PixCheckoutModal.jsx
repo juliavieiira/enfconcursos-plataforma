@@ -612,7 +612,11 @@ export const PixCheckoutModal = ({ aberto, aoFechar, valor = 97.00 }) => {
                           valor,
                           contato: contatoAluno
                         });
-                        window.location.href = res.initPoint;
+                        const parsedUrl = new URL(res.initPoint);
+                        if (parsedUrl.protocol !== 'https:' || !/(^|\.)mercadopago\.com(\.br)?$/i.test(parsedUrl.hostname)) {
+                          throw new Error('Link de checkout inválido bloqueado por segurança.');
+                        }
+                        window.location.href = parsedUrl.toString();
                       } catch (err) {
                         setErroCartao(err?.message || 'Erro ao abrir checkout alternativo. Tente novamente.');
                         setCarregandoCartao(false);
@@ -655,7 +659,11 @@ export const PixCheckoutModal = ({ aberto, aoFechar, valor = 97.00 }) => {
                             valor,
                             contato: contatoAluno
                           });
-                          window.location.href = res.initPoint;
+                          const parsedUrl = new URL(res.initPoint);
+                          if (parsedUrl.protocol !== 'https:' || !/(^|\.)mercadopago\.com(\.br)?$/i.test(parsedUrl.hostname)) {
+                            throw new Error('Link de checkout inválido bloqueado por segurança.');
+                          }
+                          window.location.href = parsedUrl.toString();
                         } catch (err) {
                           setErroCartao(err?.message || 'Erro ao abrir checkout de cartão. Tente novamente.');
                           setCarregandoCartao(false);

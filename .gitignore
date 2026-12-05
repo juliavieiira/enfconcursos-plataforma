@@ -37,3 +37,9 @@ upload/
 juliavieiira/
 scratch/
 
+
+# Linux Home Dotfiles
+.bashrc
+.bash_logout
+.profile
+.gitconfig
