@@ -22,6 +22,19 @@ export const AuthProvider = ({ children }) => {
     }
   });
 
+  const getDeviceDailyKey = () => {
+    const hoje = new Date().toISOString().split('T')[0];
+    return `pa_cota_dispositivo_${hoje}`;
+  };
+
+  const lerCotaDispositivoHoje = () => {
+    try {
+      return parseInt(localStorage.getItem(getDeviceDailyKey()) || '0', 10) || 0;
+    } catch {
+      return 0;
+    }
+  };
+
   const getDailyKey = useCallback((targetUser = user) => {
     const hoje = new Date().toISOString().split('T')[0];
     const uid = targetUser ? targetUser.id : 'visitante_anonimo';
@@ -30,7 +43,8 @@ export const AuthProvider = ({ children }) => {
 
   const [questoesRespondidasHoje, setQuestoesRespondidasHoje] = useState(() => {
     const hoje = new Date().toISOString().split('T')[0];
-    return parseInt(localStorage.getItem(`questoes_respondidas_visitante_anonimo_${hoje}`) || '0', 10);
+    const anonCount = parseInt(localStorage.getItem(`questoes_respondidas_visitante_anonimo_${hoje}`) || '0', 10) || 0;
+    return Math.max(anonCount, lerCotaDispositivoHoje());
   });
 
   // Carregar perfil do usuário no Supabase e sincronizar cota diária
@@ -41,7 +55,8 @@ export const AuthProvider = ({ children }) => {
     }
 
     const hoje = new Date().toISOString().split('T')[0];
-    const localCount = parseInt(localStorage.getItem(`questoes_respondidas_${authUser.id}_${hoje}`) || '0', 10);
+    const localCount = parseInt(localStorage.getItem(`questoes_respondidas_${authUser.id}_${hoje}`) || '0', 10) || 0;
+    const deviceCount = lerCotaDispositivoHoje();
 
     try {
       const { data, error } = await supabase
@@ -71,13 +86,18 @@ export const AuthProvider = ({ children }) => {
           supabase.from('profiles').update(updates).eq('id', authUser.id).catch(() => {});
         }
         setProfile(data);
-        // Sincroniza contador diário se último acesso foi hoje
+        // Sincroniza contador diário (trava anti-burla: usa também a cota do dispositivo para contas gratuitas)
         const dataUltimo = data.data_ultimo_acesso ? String(data.data_ultimo_acesso).split('T')[0] : null;
         const dbCountHoje = dataUltimo === hoje ? (Number(data.questoes_respondidas_hoje) || 0) : 0;
-        const countFinal = Math.max(localCount, dbCountHoje);
+        const ehVip = data.plano === 'vip' && data.status === 'ativo';
+        const countFinal = ehVip ? Math.max(localCount, dbCountHoje) : Math.max(localCount, dbCountHoje, deviceCount);
         localStorage.setItem(`questoes_respondidas_${authUser.id}_${hoje}`, String(countFinal));
+        if (!ehVip) {
+          localStorage.setItem(getDeviceDailyKey(), String(countFinal));
+        }
         setQuestoesRespondidasHoje(countFinal);
       } else {
+        const countSemPerfil = Math.max(localCount, deviceCount);
         const fallbackProfile = {
           id: authUser.id,
           nome: googleName || authUser.email.split('@')[0],
@@ -86,14 +106,14 @@ export const AuthProvider = ({ children }) => {
           plano: 'gratuito',
           status: 'ativo',
           limite_diario: LIMITE_GRATUITO_DIARIO,
-          questoes_respondidas_hoje: localCount
+          questoes_respondidas_hoje: countSemPerfil
         };
         setProfile(fallbackProfile);
-        setQuestoesRespondidasHoje(localCount);
+        setQuestoesRespondidasHoje(countSemPerfil);
       }
     } catch (err) {
       console.error('Falha ao obter perfil do usuário:', err);
-      setQuestoesRespondidasHoje(localCount);
+      setQuestoesRespondidasHoje(Math.max(localCount, deviceCount));
     }
   }, []);
 
@@ -131,8 +151,8 @@ export const AuthProvider = ({ children }) => {
         setUser(null);
         setProfile(null);
         const hoje = new Date().toISOString().split('T')[0];
-        const count = parseInt(localStorage.getItem(`questoes_respondidas_visitante_anonimo_${hoje}`) || '0', 10);
-        setQuestoesRespondidasHoje(count);
+        const count = parseInt(localStorage.getItem(`questoes_respondidas_visitante_anonimo_${hoje}`) || '0', 10) || 0;
+        setQuestoesRespondidasHoje(Math.max(count, lerCotaDispositivoHoje()));
       }
       setLoading(false);
     });
@@ -152,11 +172,19 @@ export const AuthProvider = ({ children }) => {
     return questoesRespondidasHoje < LIMITE_GRATUITO_DIARIO;
   };
 
-  // Registra resposta no localStorage e persiste todos os campos obrigatórios no Supabase
+  // Registra resposta no localStorage (por conta + por dispositivo anti-burla) e persiste no Supabase
   const registrarResposta = async (questaoOuId, respostaEscolhida, acertou = false) => {
     const key = getDailyKey();
     const novoTotal = questoesRespondidasHoje + 1;
     localStorage.setItem(key, novoTotal.toString());
+    if (!isVip) {
+      try {
+        const novoDev = Math.max(novoTotal, lerCotaDispositivoHoje() + 1);
+        localStorage.setItem(getDeviceDailyKey(), String(novoDev));
+      } catch {
+        // ignora erro de storage
+      }
+    }
     setQuestoesRespondidasHoje(novoTotal);
 
     // Registra automaticamente no Caderno de Erros inteligente

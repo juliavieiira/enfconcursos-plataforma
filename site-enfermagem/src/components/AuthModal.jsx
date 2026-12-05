@@ -2,6 +2,68 @@ import React, { useState } from 'react';
 import { useAuth } from '../context/useAuth';
 import { X, Lock, Mail, User, Phone, ArrowRight, CheckCircle2, AlertCircle, KeyRound, Sparkles, Crown } from 'lucide-react';
 
+const DOMINIOS_DESCARTAVEIS = new Set([
+  'teste.com', 'teste.com.br', 'test.com', 'fake.com', 'fake.com.br',
+  'exemplo.com', 'exemplo.com.br', 'example.com', 'nada.com', 'a.com', 'aa.com', 'aaa.com',
+  'asd.com', 'qwe.com', 'zzz.com', '123.com', 'email.com', 'emailfake.com',
+  'mailinator.com', 'yopmail.com', 'guerrillamail.com', '10minutemail.com',
+  'temp-mail.org', 'tempmail.com', 'tempmail.net', 'sharklasers.com',
+  'trashmail.com', 'dispostable.com', 'getnada.com', 'mohmal.com',
+  'maildrop.cc', 'throwawaymail.com', 'fakeinbox.com', 'mintemail.com'
+]);
+
+const TYPOS_DOMINIO = {
+  'gamil.com': 'gmail.com',
+  'gmial.com': 'gmail.com',
+  'gnail.com': 'gmail.com',
+  'gmal.com': 'gmail.com',
+  'gmai.com': 'gmail.com',
+  'gmail.co': 'gmail.com',
+  'gmail.con': 'gmail.com',
+  'gmail.com.br': 'gmail.com',
+  'hotmal.com': 'hotmail.com',
+  'hotmial.com': 'hotmail.com',
+  'hotamil.com': 'hotmail.com',
+  'hotmail.con': 'hotmail.com',
+  'outlok.com': 'outlook.com',
+  'outllok.com': 'outlook.com',
+  'outlook.con': 'outlook.com',
+  'yaho.com': 'yahoo.com.br',
+  'yahooo.com': 'yahoo.com.br',
+  'icoud.com': 'icloud.com'
+};
+
+function validarEmailCadastro(emailRaw) {
+  const email = String(emailRaw || '').trim().toLowerCase();
+  const match = email.match(/^([^\s@]{2,64})@([a-z0-9.-]+\.[a-z]{2,12})$/i);
+  if (!match) {
+    return 'Por favor, informe um e-mail real e válido (ex: seunome@gmail.com).';
+  }
+  const [, localPart, dominio] = match;
+  if (TYPOS_DOMINIO[dominio]) {
+    return `Por favor, confira seu e-mail: você quis dizer "${localPart}@${TYPOS_DOMINIO[dominio]}"?`;
+  }
+  if (DOMINIOS_DESCARTAVEIS.has(dominio) || /^(test|fake|temp|trash|spam)/i.test(dominio)) {
+    return 'Por favor, utilize um e-mail pessoal real (e-mails temporários ou fictícios não são permitidos).';
+  }
+  if (/^(.)\1{4,}$/.test(localPart)) {
+    return 'Por favor, informe um endereço de e-mail pessoal válido.';
+  }
+  return '';
+}
+
+function isWhatsappFalso(digitos) {
+  if (digitos.length < 10 || digitos.length > 11) return true;
+  if (/^(\d)\1+$/.test(digitos)) return true;
+  if (/^(\d)\1{6,}$/.test(digitos.slice(2))) return true;
+  if (['1234567890', '12345678901', '0123456789', '01234567890', '11999999999', '11987654321'].includes(digitos)) {
+    return true;
+  }
+  const ddd = Number(digitos.slice(0, 2));
+  if (ddd < 11 || ddd > 99) return true;
+  return false;
+}
+
 const traduzirErroSupabase = (msg = '') => {
   const m = String(msg).toLowerCase();
   if (m.includes('invalid login credentials') || m.includes('invalid grant') || m.includes('invalid_credentials')) {
@@ -109,12 +171,13 @@ export const AuthModal = () => {
 
       if (modo === 'cadastro') {
         const wppDigitos = whatsapp.replace(/\D/g, '');
-        if (!nome.trim()) throw new Error('Por favor, informe seu nome completo.');
-        if (wppDigitos.length < 10) {
-          throw new Error('Por favor, informe seu WhatsApp com DDD válido (ex: (11) 99999-9999).');
+        if (!nome.trim() || nome.trim().length < 3) throw new Error('Por favor, informe seu nome completo.');
+        if (isWhatsappFalso(wppDigitos)) {
+          throw new Error('Por favor, informe um número de WhatsApp real com DDD válido.');
         }
-        if (!rawId || !rawId.includes('@') || !rawId.includes('.')) {
-          throw new Error('Por favor, informe um e-mail válido para acesso e recuperação de senha.');
+        const erroEmail = validarEmailCadastro(rawId);
+        if (erroEmail) {
+          throw new Error(erroEmail);
         }
         if (senha.length < 8 || !/[A-Za-z]/.test(senha) || !/\d/.test(senha)) {
           throw new Error('A senha deve ter pelo menos 8 caracteres, contendo letras e números.');
