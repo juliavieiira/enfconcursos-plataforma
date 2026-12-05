@@ -12,18 +12,38 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  height: 74px;
+  height: 68px;
+  gap: 1rem;
 }
 
 .nav-brand {
   display: flex;
   align-items: center;
-  gap: 0.65rem;
+  gap: 0.6rem;
   font-weight: 800;
-  font-size: 1.28rem;
+  font-size: 1.2rem;
   color: #ffffff;
   text-decoration: none;
   letter-spacing: -0.02em;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.nav-brand-logo {
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  object-fit: cover;
+  border: 1px solid rgba(253, 230, 138, 0.35);
+  flex-shrink: 0;
+}
+
+.nav-brand-name {
+  white-space: nowrap;
+}
+
+.nav-brand-accent {
+  color: #6ee7b7;
 }
 
 .brand-badge {
@@ -36,24 +56,28 @@
   border-radius: var(--radius-sm);
   text-transform: uppercase;
   letter-spacing: 0.06em;
+  white-space: nowrap;
 }
 
 .nav-links {
   display: flex;
   align-items: center;
-  gap: 0.4rem;
+  gap: 0.25rem;
+  flex-shrink: 0;
 }
 
 .nav-link {
   display: flex;
   align-items: center;
-  gap: 0.42rem;
-  padding: 0.52rem 0.88rem;
+  gap: 0.4rem;
+  padding: 0.48rem 0.78rem;
   border-radius: var(--radius-md);
-  font-size: 0.88rem;
+  font-size: 0.85rem;
   font-weight: 600;
-  color: rgba(244, 241, 234, 0.84);
+  color: rgba(244, 241, 234, 0.86);
   background: transparent;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .nav-link:hover {
@@ -71,6 +95,12 @@
   color: #064e3b;
 }
 
+.nav-actions {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
 .btn-vip-nav {
   display: flex;
   align-items: center;
@@ -82,6 +112,7 @@
   font-size: 0.85rem;
   font-weight: 800;
   margin-left: 0.5rem;
+  white-space: nowrap;
 }
 
 .btn-vip-nav:hover {
@@ -160,7 +191,7 @@
 
 /* Main Content Area */
 .main-wrapper {
-  padding: 1.65rem 0 3.5rem;
+  padding: 1.4rem 0 3.5rem;
 }
 
 /* Filter Card — Papel Editorial */
@@ -168,16 +199,117 @@
   background: var(--bg-card);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  padding: 1.35rem 1.55rem;
-  margin-bottom: 1.85rem;
+  padding: 1.15rem 1.35rem;
+  margin-bottom: 1.2rem;
   box-shadow: var(--shadow-sm);
+}
+
+.filter-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.filter-card-title-row {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.filter-card-heading {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.filter-card-heading h3 {
+  font-size: 0.98rem;
+  font-weight: 800;
+  color: var(--text-main);
+  margin: 0;
+}
+
+.banca-quick-pills {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  background: #f2ede3;
+  padding: 0.2rem;
+  border-radius: 9999px;
+  border: 1px solid #dfd8ca;
+}
+
+.banca-quick-pill {
+  padding: 0.28rem 0.72rem;
+  border-radius: 9999px;
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  background: transparent;
+  white-space: nowrap;
+  transition: all 0.18s ease;
+}
+
+.banca-quick-pill:hover {
+  color: var(--primary);
+}
+
+.banca-quick-pill.active {
+  background: var(--primary);
+  color: #fffdf9;
+  box-shadow: 0 2px 6px rgba(6, 78, 59, 0.22);
+}
+
+.filter-mobile-toggle {
+  display: none;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.38rem 0.75rem;
+  border-radius: 9999px;
+  background: #faf7f0;
+  border: 1px solid #d7cfc0;
+  color: var(--primary);
+  font-size: 0.78rem;
+  font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.filter-mobile-toggle:hover {
+  background: #f2ede3;
+  border-color: var(--primary);
+}
+
+.filter-collapsible {
+  display: block;
+  margin-top: 0.88rem;
+}
+
+.filter-search-wrap {
+  position: relative;
+}
+
+.filter-search-icon {
+  position: absolute;
+  left: 0.88rem;
+  top: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+.filter-search-input {
+  padding-left: 2.45rem !important;
 }
 
 .filter-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
   gap: 0.85rem;
-  margin-top: 1rem;
+  margin-top: 0.85rem;
   min-width: 0;
   width: 100%;
 }
@@ -185,13 +317,13 @@
 .filter-group {
   display: flex;
   flex-direction: column;
-  gap: 0.35rem;
+  gap: 0.32rem;
   min-width: 0;
   width: 100%;
 }
 
 .filter-label {
-  font-size: 0.76rem;
+  font-size: 0.74rem;
   font-weight: 700;
   color: var(--text-muted);
   text-transform: uppercase;
@@ -203,21 +335,38 @@
   max-width: 100%;
   min-width: 0;
   box-sizing: border-box;
-  padding: 0.62rem 0.85rem;
+  padding: 0.6rem 0.85rem;
   border: 1px solid #d7cfc0;
   border-radius: var(--radius-md);
   background-color: #faf7f0;
   color: var(--text-main);
   outline: none;
-  font-size: 0.9rem;
+  font-size: 0.88rem;
   text-overflow: ellipsis;
   overflow: hidden;
   transition: border-color 0.18s ease, background-color 0.18s ease, box-shadow 0.18s ease;
 }
 
+.filter-select {
+  appearance: none;
+  -webkit-appearance: none;
+  -moz-appearance: none;
+  padding-right: 2.25rem;
+  cursor: pointer;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23064e3b' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.75rem center;
+  background-size: 15px 15px;
+}
+
+.filter-select:hover {
+  border-color: #bfb5a2;
+  background-color: #fffdf9;
+}
+
 .filter-select:focus, .filter-input:focus {
   border-color: var(--primary);
-  background: #ffffff;
+  background-color: #ffffff;
   box-shadow: 0 0 0 3px rgba(6, 78, 59, 0.1);
 }
 
@@ -1332,9 +1481,8 @@
   }
 }
 
-/* 2. TABLETS E SMARTPHONES HORIZONTAIS (largura <= 860px) */
-@media (max-width: 860px) {
-  /* Navbar em formato Mobile-First dinâmico */
+/* 2. TABLETS E NOTEBOOKS COMPACTOS (largura <= 1100px) — Navbar em 2 linhas limpas */
+@media (max-width: 1100px) {
   .navbar {
     position: sticky;
     top: 0;
@@ -1344,14 +1492,19 @@
   .nav-container {
     height: auto;
     flex-wrap: wrap;
-    padding: 0.65rem 1rem 0.5rem;
-    gap: 0.5rem 0;
+    padding: 0.58rem 0.95rem 0.45rem;
+    gap: 0.45rem 0.5rem;
   }
 
   .nav-brand {
     order: 1;
-    font-size: 1.2rem;
-    gap: 0.5rem;
+    font-size: 1.12rem;
+    gap: 0.48rem;
+  }
+
+  .nav-actions {
+    order: 2;
+    margin-left: auto;
   }
 
   .btn-vip-nav {
@@ -1362,14 +1515,17 @@
     border-radius: var(--radius-full);
   }
 
-  /* Barra de abas e botões com quebra limpa sem cortar na lateral */
+  /* Barra de abas em linha única com rolagem horizontal suave no mobile */
   .nav-links {
     order: 3;
     width: 100%;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
     justify-content: flex-start;
-    padding: 0.35rem 0 0.25rem;
-    gap: 0.4rem;
+    padding: 0.2rem 0 0.15rem;
+    gap: 0.35rem;
   }
 
   .nav-links::-webkit-scrollbar {
@@ -1378,11 +1534,11 @@
 
   .nav-link {
     flex-shrink: 0;
-    padding: 0.45rem 0.8rem;
-    font-size: 0.82rem;
+    padding: 0.4rem 0.78rem;
+    font-size: 0.8rem;
     border-radius: var(--radius-full);
     background: rgba(255, 255, 255, 0.11);
-    color: rgba(255, 253, 249, 0.9);
+    color: rgba(255, 253, 249, 0.92);
   }
 
   .nav-link.active {
@@ -1410,10 +1566,65 @@
   }
 }
 
+/* 2.5 FILTROS RECOLHÍVEIS NO CELULAR E TABLET VERTICAL (largura <= 768px) */
+@media (max-width: 768px) {
+  .filter-card {
+    padding: 0.7rem 0.85rem;
+    margin-bottom: 0.8rem;
+    border-radius: 12px;
+  }
+
+  .filter-card-header {
+    flex-wrap: nowrap;
+    gap: 0.5rem;
+  }
+
+  .filter-card-heading {
+    display: none;
+  }
+
+  .filter-mobile-toggle {
+    display: inline-flex;
+  }
+
+  .filter-collapsible {
+    display: none;
+    margin-top: 0.75rem;
+    padding-top: 0.75rem;
+    border-top: 1px solid #ebe5d9;
+  }
+
+  .filter-collapsible.open {
+    display: block;
+  }
+}
+
 /* 3. SMARTPHONES E TELAS MÓVEIS (largura <= 640px) */
 @media (max-width: 640px) {
   .main-wrapper {
-    padding: 1.25rem 0 3rem;
+    padding: 0.8rem 0 2.5rem;
+  }
+
+  .nav-container {
+    padding: 0.5rem 0.75rem 0.42rem;
+    gap: 0.42rem 0.35rem;
+  }
+
+  .nav-brand {
+    font-size: 0.96rem;
+    gap: 0.36rem;
+  }
+
+  .nav-brand-logo {
+    width: 26px;
+    height: 26px;
+    border-radius: 7px;
+  }
+
+  .nav-link {
+    padding: 0.36rem 0.68rem;
+    font-size: 0.77rem;
+    gap: 0.32rem;
   }
 
   /* Hero Stats organizados em 3 cards limpos */
@@ -1443,10 +1654,9 @@
   }
 
   /* Filtros em coluna única para facilitar digitação e toque */
-  .filter-card {
-    padding: 1rem 0.85rem;
-    margin-bottom: 1.25rem;
-    border-radius: 12px;
+  .banca-quick-pill {
+    padding: 0.25rem 0.62rem;
+    font-size: 0.74rem;
   }
 
   .filter-grid {
@@ -1456,12 +1666,16 @@
 
   .filter-select, .filter-input {
     font-size: 16px; /* Evita auto-zoom incômodo no Safari iOS */
-    padding: 0.65rem 0.8rem;
+    padding: 0.62rem 0.8rem;
+  }
+
+  .filter-select {
+    padding-right: 2.2rem;
   }
 
   /* Card da Questão otimizado para leitura no celular */
   .question-card {
-    padding: 1.15rem 0.95rem;
+    padding: 1rem 0.9rem;
     border-radius: 12px;
     margin-bottom: 1rem;
   }
@@ -1716,7 +1930,13 @@
 /* 4. MICRO SMARTPHONES (largura <= 380px) */
 @media (max-width: 380px) {
   .nav-brand {
-    font-size: 1.05rem;
+    font-size: 0.88rem;
+    gap: 0.3rem;
+  }
+
+  .nav-brand-logo {
+    width: 24px;
+    height: 24px;
   }
 
   .hide-micro {
@@ -1775,21 +1995,24 @@
 .auth-header-unauthenticated {
   display: flex;
   align-items: center;
-  gap: 0.45rem;
+  gap: 0.4rem;
+  flex-shrink: 0;
 }
 
 .btn-header-login {
   display: inline-flex;
   align-items: center;
   gap: 0.35rem;
-  padding: 0.45rem 0.85rem;
+  padding: 0.44rem 0.8rem;
   border-radius: 9999px;
   background: rgba(255, 255, 255, 0.08);
   border: 1px solid rgba(255, 255, 255, 0.28);
   color: #fffdf9;
-  font-size: 0.82rem;
+  font-size: 0.81rem;
   font-weight: 600;
   cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
   transition: all 0.2s ease;
 }
 
@@ -1803,14 +2026,16 @@
   display: inline-flex;
   align-items: center;
   gap: 0.35rem;
-  padding: 0.45rem 0.95rem;
+  padding: 0.44rem 0.86rem;
   border-radius: 9999px;
   background: #e2f2ec;
   border: 1px solid #a7dfd0;
   color: #032b23;
-  font-size: 0.82rem;
+  font-size: 0.81rem;
   font-weight: 800;
   cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
   transition: all 0.2s ease;
 }
 
@@ -1824,14 +2049,16 @@
   display: inline-flex;
   align-items: center;
   gap: 0.35rem;
-  padding: 0.45rem 0.95rem;
+  padding: 0.44rem 0.88rem;
   border-radius: 9999px;
   background: linear-gradient(135deg, #fbbf24 0%, #d97706 100%);
   border: 1px solid #fde68a;
   color: #1c1917;
-  font-size: 0.82rem;
+  font-size: 0.81rem;
   font-weight: 800;
   cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
   transition: all 0.2s ease;
 }
 
@@ -1846,7 +2073,8 @@
   position: relative;
   display: flex;
   align-items: center;
-  gap: 0.65rem;
+  gap: 0.55rem;
+  flex-shrink: 0;
 }
 
 .plan-status-pill {
@@ -1859,6 +2087,8 @@
   font-weight: 700;
   cursor: pointer;
   border: none;
+  white-space: nowrap;
+  flex-shrink: 0;
   transition: all 0.2s ease;
 }
 
@@ -1898,6 +2128,8 @@
   border-radius: 9999px;
   background: rgba(255, 255, 255, 0.12);
   border: 1px solid rgba(255, 255, 255, 0.24);
+  white-space: nowrap;
+  flex-shrink: 0;
   cursor: pointer;
   transition: all 0.2s ease;
 }
@@ -2802,16 +3034,17 @@
   background: #fffbeb;
 }
 
-/* Barra de Cota Diária na tela de Questões */
+/* Barra de Cota Diária na tela de Questões — Papel Editorial Quente */
 .quota-banner {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  background: linear-gradient(135deg, #f0fdfa 0%, #e6fffa 100%);
-  border: 1px solid #99f6e4;
+  gap: 0.75rem;
+  background: linear-gradient(135deg, #fbf6ea 0%, #f4e8cd 100%);
+  border: 1px solid #e0c997;
   border-radius: 12px;
-  padding: 0.75rem 1.25rem;
-  margin-bottom: 1.25rem;
+  padding: 0.65rem 1.1rem;
+  margin-bottom: 1.15rem;
 }
 
 .quota-banner-left {
@@ -2819,27 +3052,33 @@
   align-items: center;
   gap: 0.5rem;
   font-size: 0.85rem;
-  color: #0f766e;
+  color: #4a3a18;
   font-weight: 600;
+  line-height: 1.35;
+  min-width: 0;
 }
 
 .quota-banner-btn {
   display: inline-flex;
   align-items: center;
   gap: 0.35rem;
-  padding: 0.35rem 0.75rem;
+  padding: 0.42rem 0.9rem;
   border-radius: 9999px;
-  background: #0d9488;
-  color: #ffffff;
-  border: none;
+  background: #064e3b;
+  color: #fde68a;
+  border: 1px solid #04392b;
   font-size: 0.78rem;
   font-weight: 800;
+  white-space: nowrap;
+  flex-shrink: 0;
   cursor: pointer;
   transition: all 0.2s ease;
 }
 
 .quota-banner-btn:hover {
-  background: #0f766e;
+  background: #04392b;
+  transform: translateY(-1px);
+  box-shadow: 0 4px 10px rgba(6, 78, 59, 0.22);
 }
 
 /* Paywall de Limite Diário Esgotado */
@@ -2914,6 +3153,26 @@
     justify-content: center;
   }
 
+  .quota-banner {
+    padding: 0.58rem 0.82rem;
+    margin-bottom: 0.85rem;
+    gap: 0.55rem;
+  }
+
+  .quota-banner-left {
+    font-size: 0.78rem;
+    gap: 0.4rem;
+  }
+
+  .quota-restantes {
+    display: none;
+  }
+
+  .quota-banner-btn {
+    padding: 0.38rem 0.72rem;
+    font-size: 0.74rem;
+  }
+
   .auth-header-unauthenticated {
     display: flex;
     align-items: center;
@@ -2922,24 +3181,62 @@
 
   .auth-header-unauthenticated .btn-header-login,
   .auth-header-unauthenticated .btn-header-signup {
-    padding: 0.38rem 0.65rem;
-    font-size: 0.78rem;
+    padding: 0.36rem 0.65rem;
+    font-size: 0.77rem;
   }
 
   .auth-header-unauthenticated .btn-header-vip-cta {
     display: inline-flex;
     align-items: center;
-    gap: 0.25rem;
-    padding: 0.38rem 0.65rem;
-    font-size: 0.78rem;
-    background: #fef3c7;
+    gap: 0.28rem;
+    padding: 0.36rem 0.68rem;
+    font-size: 0.77rem;
+    background: linear-gradient(135deg, #fbbf24 0%, #d97706 100%);
     border: 1px solid #fde68a;
-    color: #92400e;
+    color: #1c1917;
     font-weight: 800;
   }
 
   .user-short-name {
     display: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .auth-header-unauthenticated {
+    gap: 0.28rem;
+  }
+
+  .auth-header-unauthenticated .btn-header-signup {
+    display: none;
+  }
+
+  .auth-header-unauthenticated .btn-header-login {
+    padding: 0.3rem 0.56rem;
+    font-size: 0.74rem;
+    gap: 0.24rem;
+  }
+
+  .auth-header-unauthenticated .btn-header-vip-cta {
+    padding: 0.3rem 0.6rem;
+    font-size: 0.74rem;
+    gap: 0.24rem;
+  }
+
+  .quota-banner {
+    padding: 0.52rem 0.75rem;
+    gap: 0.45rem;
+  }
+
+  .quota-banner-left {
+    font-size: 0.74rem;
+    gap: 0.35rem;
+  }
+
+  .quota-banner-btn {
+    padding: 0.34rem 0.64rem;
+    font-size: 0.72rem;
+    gap: 0.25rem;
   }
 }
 

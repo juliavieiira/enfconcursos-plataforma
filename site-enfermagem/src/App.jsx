@@ -102,6 +102,7 @@ export default function App() {
   const [filtroCargo, setFiltroCargo] = useState('Todos');
   const [filtroMateria, setFiltroMateria] = useState('Enfermagem');
   const [filtroAssunto, setFiltroAssunto] = useState('Todos');
+  const [filtrosMobileAbertos, setFiltrosMobileAbertos] = useState(false);
 
   // Debounce da busca textual (evita disparar consulta a cada tecla)
   useEffect(() => {
@@ -521,24 +522,19 @@ export default function App() {
             <img
               src="/logo-icone.png"
               alt="Plantão Aprova"
-              style={{
-                width: '34px',
-                height: '34px',
-                borderRadius: '8px',
-                objectFit: 'cover',
-                border: '1px solid rgba(253, 230, 138, 0.35)'
-              }}
+              className="nav-brand-logo"
             />
-            <span>Plantão <span style={{ color: '#6ee7b7' }}>Aprova</span></span>
-            <span className="brand-badge hide-micro">Prefeituras & SUS</span>
+            <span className="nav-brand-name">
+              Plantão <span className="nav-brand-accent">Aprova</span>
+            </span>
           </a>
 
-          <div className="nav-links">
+          <div className="nav-links" role="tablist" aria-label="Seções principais">
             <button
               className={`nav-link ${activeTab === 'questoes' ? 'active' : ''}`}
               onClick={() => setActiveTab('questoes')}
             >
-              <BookOpen size={17} />
+              <BookOpen size={16} />
               <span>Questões</span>
             </button>
             <button
@@ -548,23 +544,26 @@ export default function App() {
                 window.scrollTo({ top: 0, behavior: 'smooth' });
               }}
             >
-              <Brain size={17} />
+              <Brain size={16} />
               <span>Caderno de Erros</span>
             </button>
             <button
               className={`nav-link ${activeTab === 'padrao' ? 'active' : ''}`}
               onClick={() => setActiveTab('padrao')}
             >
-              <PieChart size={17} />
+              <PieChart size={16} />
               <span>Padrão da Banca</span>
             </button>
             <button
               className={`nav-link ${activeTab === 'simulados' ? 'active' : ''}`}
               onClick={() => setActiveTab('simulados')}
             >
-              <Timer size={17} />
+              <Timer size={16} />
               <span>Simulados</span>
             </button>
+          </div>
+
+          <div className="nav-actions">
             <UserHeaderMenu totalQuestoes={totalGeralAcervo} />
           </div>
         </div>
@@ -575,27 +574,65 @@ export default function App() {
         {/* ABA: BANCO DE QUESTÕES */}
         {activeTab === 'questoes' && (
           <section className="animate-fade-in">
-            {/* Filtros de Pesquisa */}
+            {/* Filtros de Pesquisa — Compactos com atalho de Banca e recolhíveis no Celular */}
             <div className="filter-card">
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.5rem' }}>
-                <Filter size={18} color="#064e3b" />
-                <h3 style={{ fontSize: '1.05rem' }}>Filtros de Estudo Direcionado</h3>
+              <div className="filter-card-header">
+                <div className="filter-card-title-row">
+                  <div className="filter-card-heading">
+                    <Filter size={17} color="#064e3b" />
+                    <h3>Filtros de Estudo</h3>
+                  </div>
+
+                  {/* Troca rápida de Banca em 1 toque (ideal para quem vem dos Shorts FCC Campinas / SELECON) */}
+                  <div className="banca-quick-pills" role="group" aria-label="Banca rápida">
+                    {['SELECON', 'FCC', 'Todas'].map((b) => (
+                      <button
+                        key={b}
+                        type="button"
+                        className={`banca-quick-pill ${filtroBanca === b ? 'active' : ''}`}
+                        onClick={() => {
+                          setFiltroBanca(b);
+                          setQuestaoIndex(0);
+                        }}
+                      >
+                        {b}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  className="filter-mobile-toggle"
+                  onClick={() => setFiltrosMobileAbertos((v) => !v)}
+                  aria-expanded={filtrosMobileAbertos}
+                >
+                  <Search size={14} />
+                  <span>{filtrosMobileAbertos ? 'Ocultar' : 'Filtrar'}</span>
+                  <ChevronDown
+                    size={15}
+                    style={{
+                      transform: filtrosMobileAbertos ? 'rotate(180deg)' : 'rotate(0deg)',
+                      transition: 'transform 0.2s ease'
+                    }}
+                  />
+                </button>
               </div>
 
-              {/* Barra de Busca rápida */}
-              <div style={{ position: 'relative', marginTop: '0.5rem' }}>
-                <Search size={18} color="#94a3b8" style={{ position: 'absolute', left: '12px', top: '12px' }} />
-                <input
-                  type="text"
-                  placeholder="Pesquise por prefeitura, assunto ou código (ex: SUS, Imunização, Crase, PCR, EF0010)"
-                  className="filter-input"
-                  style={{ width: '100%', paddingLeft: '2.5rem' }}
-                  value={buscaTexto}
-                  onChange={e => setBuscaTexto(e.target.value)}
-                />
-              </div>
+              <div className={`filter-collapsible ${filtrosMobileAbertos ? 'open' : ''}`}>
+                {/* Barra de Busca rápida */}
+                <div className="filter-search-wrap">
+                  <Search size={17} color="#7c8a85" className="filter-search-icon" />
+                  <input
+                    type="text"
+                    placeholder="Pesquise por prefeitura, assunto ou código (ex: SUS, Insulina, Crase, PCR, EF0010)"
+                    className="filter-input filter-search-input"
+                    value={buscaTexto}
+                    onChange={e => setBuscaTexto(e.target.value)}
+                  />
+                </div>
 
-              <div className="filter-grid">
+                <div className="filter-grid">
                 {/* 1. Banca Organizadora */}
                 <div className="filter-group">
                   <label className="filter-label">Banca Organizadora</label>
@@ -752,6 +789,7 @@ export default function App() {
                   </select>
                 </div>
               </div>
+              </div>
             </div>
 
             {/* Âncora para rolagem suave */}
@@ -759,13 +797,13 @@ export default function App() {
 
             {/* Listagem de Questões */}
             {carregandoDados ? (
-              <div style={{ textAlign: 'center', padding: '3.5rem 2rem', background: '#ffffff', borderRadius: '1rem', border: '1px solid #e2e8f0', margin: '1.5rem 0' }}>
-                <div style={{ width: '40px', height: '40px', border: '3px solid #ccfbf1', borderTopColor: '#0d9488', borderRadius: '50%', animation: 'enfSpin 0.75s linear infinite', margin: '0 auto 1rem' }}></div>
-                <h3 style={{ fontSize: '1.15rem', fontWeight: 700, color: '#0f172a', marginBottom: '0.35rem' }}>Carregando questões da nuvem...</h3>
-                <p style={{ color: '#64748b', fontSize: '0.9rem', margin: 0 }}>Consultando banco de dados auditado em alta velocidade</p>
+              <div style={{ textAlign: 'center', padding: '3.5rem 2rem', background: '#fffdf9', borderRadius: '1rem', border: '1px solid #dfd8ca', margin: '1.25rem 0' }}>
+                <div style={{ width: '40px', height: '40px', border: '3px solid #e2f2ec', borderTopColor: '#064e3b', borderRadius: '50%', animation: 'enfSpin 0.75s linear infinite', margin: '0 auto 1rem' }}></div>
+                <h3 style={{ fontSize: '1.15rem', fontWeight: 700, color: '#18211e', marginBottom: '0.35rem' }}>Carregando questões da nuvem...</h3>
+                <p style={{ color: '#515e59', fontSize: '0.9rem', margin: 0 }}>Consultando banco de dados auditado em alta velocidade</p>
               </div>
             ) : paginaDados.erro ? (
-              <div style={{ textAlign: 'center', padding: '3rem 2rem', background: '#fef2f2', borderRadius: '1rem', border: '1px solid #fecaca', margin: '1.5rem 0' }}>
+              <div style={{ textAlign: 'center', padding: '3rem 2rem', background: '#fef2f2', borderRadius: '1rem', border: '1px solid #fecaca', margin: '1.25rem 0' }}>
                 <XCircle size={42} color="#dc2626" style={{ margin: '0 auto 0.75rem' }} />
                 <h3 style={{ fontSize: '1.15rem', fontWeight: 700, color: '#991b1b', marginBottom: '0.4rem' }}>Falha ao carregar questões</h3>
                 <p style={{ color: '#7f1d1d', fontSize: '0.92rem', marginBottom: '1.25rem' }}>{paginaDados.erro}</p>
@@ -780,10 +818,10 @@ export default function App() {
                 </button>
               </div>
             ) : totalFiltradas === 0 ? (
-              <div style={{ textAlign: 'center', padding: '3.5rem 2rem', background: '#ffffff', borderRadius: '1rem', border: '1px solid #e2e8f0', margin: '1.5rem 0' }}>
-                <HelpCircle size={44} color="#94a3b8" style={{ margin: '0 auto 1rem' }} />
-                <h3 style={{ fontSize: '1.2rem', fontWeight: 700, color: '#0f172a', marginBottom: '0.5rem' }}>Nenhuma questão encontrada</h3>
-                <p style={{ color: '#64748b', fontSize: '0.95rem', marginBottom: '1.25rem' }}>Tente alterar os filtros ou remover termos específicos da pesquisa.</p>
+              <div style={{ textAlign: 'center', padding: '3.5rem 2rem', background: '#fffdf9', borderRadius: '1rem', border: '1px solid #dfd8ca', margin: '1.25rem 0' }}>
+                <HelpCircle size={44} color="#87938e" style={{ margin: '0 auto 1rem' }} />
+                <h3 style={{ fontSize: '1.2rem', fontWeight: 700, color: '#18211e', marginBottom: '0.5rem' }}>Nenhuma questão encontrada</h3>
+                <p style={{ color: '#515e59', fontSize: '0.95rem', marginBottom: '1.25rem' }}>Tente alterar os filtros ou remover termos específicos da pesquisa.</p>
                 <button
                   className="btn-primary"
                   onClick={() => {
@@ -805,13 +843,13 @@ export default function App() {
                 {!isVip && (
                   <div className="quota-banner animate-fade-in">
                     <div className="quota-banner-left">
-                      <Zap size={16} color="#0d9488" />
+                      <Zap size={16} color="#b45309" style={{ flexShrink: 0 }} />
                       <span>
-                        Cota Diária Gratuita: <strong>{questoesRespondidasHoje} de {limiteDiario}</strong> questões respondidas hoje ({questoesRestantesHoje} restantes)
+                        Cota Diária: <strong>{questoesRespondidasHoje}/{limiteDiario}</strong> questões hoje <span className="quota-restantes">({questoesRestantesHoje} restantes)</span>
                       </span>
                     </div>
                     <button type="button" className="quota-banner-btn" onClick={abrirModalUpgrade}>
-                      <Sparkles size={12} />
+                      <Sparkles size={13} />
                       <span>Ser VIP Ilimitado</span>
                     </button>
                   </div>

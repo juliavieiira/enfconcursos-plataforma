@@ -98,7 +98,7 @@ input, select, textarea {
 /* Base Container */
 .container {
   width: 100%;
-  max-width: 1200px;
+  max-width: 1240px;
   margin: 0 auto;
   padding: 0 1.25rem;
 }
@@ -116,6 +116,6 @@ input, select, textarea {
 /* Responsive Utilities */
 @media (max-width: 768px) {
   .container {
-    padding: 0 1rem;
+    padding: 0 0.85rem;
   }
 }
