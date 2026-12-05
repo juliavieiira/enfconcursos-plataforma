@@ -43,6 +43,7 @@ import UserHeaderMenu from './components/UserHeaderMenu.jsx';
 import AuthModal from './components/AuthModal.jsx';
 import UpgradeModal from './components/UpgradeModal.jsx';
 import TextoEnunciado from './components/TextoEnunciado.jsx';
+import ResumoVisualQuestao from './components/ResumoVisualQuestao.jsx';
 import CadernoErros from './components/CadernoErros.jsx';
 
 const CURRENT_YEAR = new Date().getFullYear();
@@ -1064,6 +1065,8 @@ export default function App() {
                               </p>
                             </div>
 
+                            <ResumoVisualQuestao questao={q} />
+
                             {q.analise_distratores && q.analise_distratores.length > 0 && (
                               <div className="comment-section-wrong">
                                 <div className="comment-title-wrong">
@@ -1855,6 +1858,8 @@ export default function App() {
                                           <div style={{ color: '#334155' }}>
                                             {q.fundamentacao_correta || 'Gabarito Oficial conferido pela banca examinadora.'}
                                           </div>
+
+                                          <ResumoVisualQuestao questao={q} />
 
                                           {q.analise_distratores && q.analise_distratores.length > 0 && (
                                             <div style={{ marginTop: '0.75rem', paddingTop: '0.75rem', borderTop: '1px dashed #cbd5e1' }}>

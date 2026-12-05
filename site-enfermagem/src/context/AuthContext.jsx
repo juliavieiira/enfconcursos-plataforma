@@ -14,6 +14,13 @@ export const AuthProvider = ({ children }) => {
   const [modalAuthAberto, setModalAuthAberto] = useState(false);
   const [modalAuthModo, setModalAuthModo] = useState('login'); // 'login' | 'cadastro' | 'recuperar'
   const [modalUpgradeAberto, setModalUpgradeAberto] = useState(false);
+  const [checkoutPendente, setCheckoutPendente] = useState(() => {
+    try {
+      return sessionStorage.getItem('pa_pending_vip_checkout') === '1';
+    } catch {
+      return false;
+    }
+  });
 
   const getDailyKey = useCallback((targetUser = user) => {
     const hoje = new Date().toISOString().split('T')[0];
@@ -327,6 +334,27 @@ export const AuthProvider = ({ children }) => {
   const abrirModalUpgrade = () => setModalUpgradeAberto(true);
   const fecharModalUpgrade = () => setModalUpgradeAberto(false);
 
+  const solicitarLoginParaCheckout = () => {
+    setCheckoutPendente(true);
+    try {
+      sessionStorage.setItem('pa_pending_vip_checkout', '1');
+    } catch {
+      // ignora erro de storage
+    }
+    setModalUpgradeAberto(false);
+    setModalAuthModo('cadastro');
+    setModalAuthAberto(true);
+  };
+
+  const limparCheckoutPendente = useCallback(() => {
+    setCheckoutPendente(false);
+    try {
+      sessionStorage.removeItem('pa_pending_vip_checkout');
+    } catch {
+      // ignora erro de storage
+    }
+  }, []);
+
   return (
     <AuthContext.Provider
       value={{
@@ -355,7 +383,10 @@ export const AuthProvider = ({ children }) => {
         fecharModalAuth,
         modalUpgradeAberto,
         abrirModalUpgrade,
-        fecharModalUpgrade
+        fecharModalUpgrade,
+        checkoutPendente,
+        solicitarLoginParaCheckout,
+        limparCheckoutPendente
       }}
     >
       {children}

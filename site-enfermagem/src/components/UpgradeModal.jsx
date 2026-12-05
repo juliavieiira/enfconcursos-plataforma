@@ -5,26 +5,44 @@ import { X, CheckCircle2, Crown, Zap, Sparkles, ShieldCheck, ArrowRight, Lock } 
 
 export const UpgradeModal = ({ totalQuestoes = 0 }) => {
   const {
+    user,
     modalUpgradeAberto,
     fecharModalUpgrade,
-    isVip
+    isVip,
+    checkoutPendente,
+    solicitarLoginParaCheckout,
+    limparCheckoutPendente
   } = useAuth();
 
   const [modalPixAberto, setModalPixAberto] = useState(false);
 
-  if (!modalUpgradeAberto && !modalPixAberto) return null;
+  // Assim que o aluno conclui o cadastro/login após clicar em Assinar VIP, abre o checkout automaticamente
+  const exibirCheckout = modalPixAberto || (Boolean(user) && checkoutPendente && !isVip);
+
+  if (!modalUpgradeAberto && !exibirCheckout) return null;
 
   const totalLabel = totalQuestoes > 0
     ? `${totalQuestoes.toLocaleString('pt-BR')} q. auditadas`
     : 'acervo completo auditado';
 
   const handleCheckout = () => {
+    if (!user) {
+      solicitarLoginParaCheckout();
+      return;
+    }
     setModalPixAberto(true);
+  };
+
+  const handleFecharCheckout = () => {
+    setModalPixAberto(false);
+    if (checkoutPendente) {
+      limparCheckoutPendente();
+    }
   };
 
   return (
     <>
-      {modalUpgradeAberto && !modalPixAberto && (
+      {modalUpgradeAberto && !exibirCheckout && (
         <div className="modal-overlay animate-fade-in" onClick={fecharModalUpgrade}>
       <div className="modal-content upgrade-modal-box" onClick={(e) => e.stopPropagation()}>
         {/* Botão de Fechar */}
@@ -171,8 +189,8 @@ export const UpgradeModal = ({ totalQuestoes = 0 }) => {
       )}
 
       <PixCheckoutModal
-        aberto={modalPixAberto}
-        aoFechar={() => setModalPixAberto(false)}
+        aberto={exibirCheckout}
+        aoFechar={handleFecharCheckout}
         valor={97.00}
       />
     </>

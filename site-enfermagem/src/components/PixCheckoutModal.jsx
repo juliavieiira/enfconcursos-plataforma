@@ -26,7 +26,7 @@ export const PixCheckoutModal = ({ aberto, aoFechar, valor = 97.00 }) => {
   const [erroCartao, setErroCartao] = useState('');
   const [pagamentoCartaoAprovado, setPagamentoCartaoAprovado] = useState(false);
   const [copiado, setCopiado] = useState(false);
-  const [contatoAluno, setContatoAluno] = useState('');
+  const contatoAluno = user?.email || user?.user_metadata?.whatsapp || '';
   const [tempoRestante, setTempoRestante] = useState(15 * 60); // 15 minutos
   const [abaAtiva, setAbaAtiva] = useState('pix'); // 'pix' | 'cartao'
 
@@ -354,47 +354,28 @@ export const PixCheckoutModal = ({ aberto, aoFechar, valor = 97.00 }) => {
                   </div>
                 ) : (
                   <div>
-                    {/* Campo de Contato para alunos não logados */}
-                    {!user && (
+                    {/* Selo da Conta Vinculada ao VIP */}
+                    {user && (
                       <div
                         style={{
-                          background: '#f8fafc',
-                          border: '1px solid #cbd5e1',
-                          borderRadius: '0.75rem',
-                          padding: '0.85rem 1rem',
-                          marginBottom: '1rem',
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '0.5rem',
+                          background: '#ebf7f2',
+                          border: '1px solid #8dcdb1',
+                          borderRadius: '0.7rem',
+                          padding: '0.55rem 0.85rem',
+                          marginBottom: '0.9rem',
+                          fontSize: '0.8rem',
+                          color: '#094532',
+                          fontWeight: 600,
                           textAlign: 'left'
                         }}
                       >
-                        <label
-                          style={{
-                            display: 'block',
-                            fontSize: '0.85rem',
-                            fontWeight: 700,
-                            color: '#1e293b',
-                            marginBottom: '0.35rem'
-                          }}
-                        >
-                          📱 Seu WhatsApp ou E-mail (para vincular seu VIP):
-                        </label>
-                        <input
-                          type="text"
-                          placeholder="ex: (11) 98765-4321 ou seu.email@exemplo.com"
-                          value={contatoAluno}
-                          onChange={(e) => setContatoAluno(e.target.value)}
-                          style={{
-                            width: '100%',
-                            padding: '0.65rem 0.85rem',
-                            borderRadius: '0.5rem',
-                            border: '1px solid #94a3b8',
-                            fontSize: '0.9rem',
-                            outline: 'none',
-                            boxSizing: 'border-box'
-                          }}
-                        />
-                        <div style={{ fontSize: '0.75rem', color: '#64748b', marginTop: '0.35rem' }}>
-                          Seu Acesso VIP será liberado automaticamente após a confirmação do PIX.
-                        </div>
+                        <CheckCircle2 size={15} color="#0f6b4e" style={{ flexShrink: 0 }} />
+                        <span>
+                          Conta vinculada: <strong>{user.email?.startsWith('tel_') ? (user.user_metadata?.whatsapp || user.user_metadata?.nome || 'Sua conta') : user.email}</strong> — VIP liberado automaticamente!
+                        </span>
                       </div>
                     )}
 

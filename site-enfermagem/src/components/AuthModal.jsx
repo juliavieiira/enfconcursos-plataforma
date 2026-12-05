@@ -1,20 +1,14 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { useAuth } from '../context/useAuth';
-import { X, Lock, Mail, User, Phone, ArrowRight, CheckCircle2, AlertCircle, KeyRound, Sparkles, Send } from 'lucide-react';
+import { X, Lock, Mail, User, Phone, ArrowRight, CheckCircle2, AlertCircle, KeyRound, Sparkles, Crown } from 'lucide-react';
 
 const traduzirErroSupabase = (msg = '') => {
   const m = String(msg).toLowerCase();
   if (m.includes('invalid login credentials') || m.includes('invalid grant') || m.includes('invalid_credentials')) {
-    return 'E-mail ou senha incorretos. Verifique seus dados de acesso.';
-  }
-  if (m.includes('token has expired') || m.includes('otp expired') || m.includes('token is expired')) {
-    return 'O código ou link de acesso expirou. Solicite um novo link mágico.';
-  }
-  if (m.includes('invalid token') || m.includes('token is invalid') || m.includes('invalid otp')) {
-    return 'Código de verificação incorreto. Verifique os 6 dígitos recebidos no e-mail.';
+    return 'E-mail/telefone ou senha incorretos. Verifique seus dados de acesso.';
   }
   if (m.includes('user already registered') || m.includes('already registered')) {
-    return 'Este e-mail já está cadastrado. Faça login ou solicite recuperação de senha.';
+    return 'Este e-mail ou telefone já está cadastrado. Clique em "Já tenho conta (Entrar)".';
   }
   if (m.includes('password should be at least')) {
     return 'A senha deve conter no mínimo 8 caracteres com letras e números.';
@@ -23,7 +17,7 @@ const traduzirErroSupabase = (msg = '') => {
     return 'E-mail ainda não confirmado. Verifique sua caixa de entrada e spam.';
   }
   if (m.includes('provider is not enabled') || m.includes('unsupported provider')) {
-    return 'O login com Google ainda não foi ativado no painel do Supabase. Enquanto isso, entre com e-mail ou link mágico!';
+    return 'O login com Google está temporariamente indisponível. Entre com telefone/e-mail e senha.';
   }
   if (m.includes('rate limit') || m.includes('too many requests') || m.includes('over_email_send_rate_limit')) {
     return 'Muitas tentativas em pouco tempo por segurança. Aguarde alguns minutos e tente novamente.';
@@ -32,7 +26,7 @@ const traduzirErroSupabase = (msg = '') => {
     return 'Falha na conexão com o servidor. Verifique sua internet e tente novamente.';
   }
   // Preserva mensagens de validação amigáveis em português; oculta erros técnicos crus do servidor
-  if (m.startsWith('por favor') || m.startsWith('a senha') || m.startsWith('as senhas') || m.startsWith('o link') || m.startsWith('a recuperação')) {
+  if (m.startsWith('por favor') || m.startsWith('a senha') || m.startsWith('as senhas') || m.startsWith('a recuperação')) {
     return msg;
   }
   return 'Não foi possível concluir o acesso agora. Verifique seus dados e tente novamente.';
@@ -45,25 +39,21 @@ export const AuthModal = () => {
     fecharModalAuth,
     login,
     loginComGoogle,
-    enviarLinkMagico,
-    verificarCodigoOtp,
     cadastrar,
     recuperarSenha,
-    isSupabaseConfigured
+    isSupabaseConfigured,
+    checkoutPendente,
+    limparCheckoutPendente
   } = useAuth();
 
   const [modoOverride, setModoOverride] = useState(null);
   const modo = modoOverride !== null ? modoOverride : (modalAuthModo || 'login');
 
-  const [metodoLogin, setMetodoLogin] = useState('senha'); // 'senha' | 'magic'
-  const [tipoCanal, setTipoCanal] = useState('telefone'); // 'telefone' | 'email' (Telefone pré-selecionado)
+  const [tipoCanal, setTipoCanal] = useState('email'); // 'email' | 'telefone' (E-mail priorizado para vínculo direto com VIP/recibo)
   const [nome, setNome] = useState('');
   const [identificador, setIdentificador] = useState('');
   const [senha, setSenha] = useState('');
   const [confirmarSenha, setConfirmarSenha] = useState('');
-  const [codigoOtp, setCodigoOtp] = useState('');
-  const [otpEnviado, setOtpEnviado] = useState(false);
-  const [timerReenvio, setTimerReenvio] = useState(0);
 
   const [carregando, setCarregando] = useState(false);
   const [mensagemErro, setMensagemErro] = useState('');
@@ -85,26 +75,18 @@ export const AuthModal = () => {
     setIdentificador(formatado);
   };
 
-  // Contador de cooldown para reenvio de e-mail seguro
-  useEffect(() => {
-    if (timerReenvio <= 0) return;
-    const interval = setInterval(() => {
-      setTimerReenvio((prev) => Math.max(0, prev - 1));
-    }, 1000);
-    return () => clearInterval(interval);
-  }, [timerReenvio]);
-
   if (!modalAuthAberto) return null;
 
-  const fechar = () => {
+  const fechar = (cancelouCheckout = false) => {
     setModoOverride(null);
     setMensagemErro('');
     setMensagemSucesso('');
-    setOtpEnviado(false);
-    setCodigoOtp('');
-    setTimerReenvio(0);
     setIdentificador('');
-    setTipoCanal('telefone');
+    setSenha('');
+    setConfirmarSenha('');
+    if (cancelouCheckout && checkoutPendente) {
+      limparCheckoutPendente();
+    }
     fecharModalAuth();
   };
 
@@ -112,11 +94,9 @@ export const AuthModal = () => {
     setModoOverride(novoModo);
     setMensagemErro('');
     setMensagemSucesso('');
-    setOtpEnviado(false);
-    setCodigoOtp('');
-    setTimerReenvio(0);
     setIdentificador('');
-    setTipoCanal('telefone');
+    setSenha('');
+    setConfirmarSenha('');
   };
 
   const handleSubmit = async (e) => {
@@ -132,7 +112,7 @@ export const AuthModal = () => {
 
       if (modo === 'cadastro') {
         if (!nome.trim()) throw new Error('Por favor, informe seu nome completo.');
-        if (!rawId) throw new Error('Por favor, informe seu telefone ou e-mail.');
+        if (!rawId) throw new Error('Por favor, informe seu e-mail ou telefone.');
         if (isTelefone && digitos.length < 10) {
           throw new Error('Por favor, informe um número de telefone com DDD válido (ex: 11 99999-9999).');
         }
@@ -144,43 +124,27 @@ export const AuthModal = () => {
         }
         if (senha !== confirmarSenha) throw new Error('As senhas digitadas não coincidem.');
 
-        const res = await cadastrar(nome.trim(), rawId, senha, isTelefone ? 'telefone' : 'email');
-        if (res?.session) {
-          setMensagemSucesso('Conta criada com sucesso! Bem-vindo(a) ao Plantão Aprova.');
-          setTimeout(() => fechar(), 1200);
-        } else {
-          setMensagemSucesso('Conta criada com sucesso! Bem-vindo(a) ao Plantão Aprova.');
-          setTimeout(() => fechar(), 1200);
-        }
+        await cadastrar(nome.trim(), rawId, senha, isTelefone ? 'telefone' : 'email');
+        setMensagemSucesso(
+          checkoutPendente
+            ? 'Conta criada! Abrindo o pagamento seguro do seu Acesso VIP...'
+            : 'Conta criada com sucesso! Bem-vindo(a) ao Plantão Aprova.'
+        );
+        setTimeout(() => fechar(false), 900);
       } else if (modo === 'login') {
-        if (metodoLogin === 'magic') {
-          if (!rawId) throw new Error('Por favor, informe seu e-mail.');
-          if (isTelefone) {
-            throw new Error('O Link Mágico sem senha é enviado por e-mail. Para entrar com Telefone, selecione "Entrar com Senha".');
-          }
-          if (otpEnviado) {
-            if (!codigoOtp.trim() || codigoOtp.trim().length < 6) {
-              throw new Error('Por favor, informe o código de 6 dígitos recebido no seu e-mail.');
-            }
-            await verificarCodigoOtp(rawId, codigoOtp.trim());
-            setMensagemSucesso('Autenticação concluída com sucesso! Bem-vindo(a) ao Plantão Aprova.');
-            setTimeout(() => fechar(), 900);
-          } else {
-            await enviarLinkMagico(rawId);
-            setOtpEnviado(true);
-            setTimerReenvio(60);
-            setMensagemSucesso(`Link de acesso enviado para ${rawId}! Acesse seu e-mail e clique no link, ou digite o código de 6 dígitos logo abaixo.`);
-          }
-        } else {
-          if (!rawId) throw new Error('Por favor, informe seu telefone ou e-mail.');
-          await login(rawId, senha);
-          setMensagemSucesso('Login efetuado com sucesso!');
-          setTimeout(() => fechar(), 900);
-        }
+        if (!rawId) throw new Error('Por favor, informe seu e-mail ou telefone.');
+        if (!senha) throw new Error('Por favor, informe sua senha.');
+        await login(rawId, senha);
+        setMensagemSucesso(
+          checkoutPendente
+            ? 'Login confirmado! Abrindo o pagamento seguro do seu Acesso VIP...'
+            : 'Login efetuado com sucesso!'
+        );
+        setTimeout(() => fechar(false), 800);
       } else if (modo === 'recuperar') {
         if (!rawId) throw new Error('Por favor, informe seu e-mail.');
         if (isTelefone) {
-          throw new Error('A recuperação automática é enviada por e-mail. Caso seu cadastro seja por Telefone, acerte sua senha com nosso suporte.');
+          throw new Error('A recuperação automática é enviada por e-mail. Caso seu cadastro seja por Telefone, entre em contato com o suporte.');
         }
         await recuperarSenha(rawId);
         setMensagemSucesso('Instruções de recuperação enviadas para o seu e-mail!');
@@ -209,12 +173,49 @@ export const AuthModal = () => {
   };
 
   return (
-    <div className="modal-overlay animate-fade-in" onClick={fechar}>
+    <div className="modal-overlay animate-fade-in" onClick={() => fechar(true)}>
       <div className="modal-content auth-modal-box" onClick={(e) => e.stopPropagation()}>
         {/* Botão de Fechar Flutuante */}
-        <button className="btn-close-modal" onClick={fechar} title="Fechar" style={{ position: 'absolute', top: '12px', right: '12px', zIndex: 10 }}>
+        <button
+          className="btn-close-modal"
+          onClick={() => fechar(true)}
+          title="Fechar"
+          style={{ position: 'absolute', top: '12px', right: '12px', zIndex: 10 }}
+        >
           <X size={18} />
         </button>
+
+        {/* Banner de Passo 1 de 2 quando o aluno clicou em Assinar VIP antes de logar */}
+        {checkoutPendente && modo !== 'recuperar' && (
+          <div
+            className="animate-fade-in"
+            style={{
+              display: 'flex',
+              alignItems: 'flex-start',
+              gap: '0.55rem',
+              background: 'linear-gradient(135deg, #fbf6ea 0%, #f4e8cd 100%)',
+              border: '1px solid #d9b266',
+              borderRadius: '10px',
+              padding: '0.7rem 0.9rem',
+              marginBottom: '0.85rem',
+              marginTop: '0.45rem',
+              textAlign: 'left',
+              fontSize: '0.82rem',
+              color: '#4a3a18',
+              lineHeight: 1.45
+            }}
+          >
+            <Crown size={18} color="#b45309" style={{ flexShrink: 0, marginTop: '2px' }} />
+            <div>
+              <strong style={{ color: '#064e3b', display: 'block' }}>
+                Passo 1 de 2 — Crie ou acesse sua conta para liberar seu VIP
+              </strong>
+              <span>
+                Assim que você entrar, o pagamento (PIX ou Cartão em até 12x) abre na hora e seu Acesso Vitalício é ativado automaticamente na sua conta!
+              </span>
+            </div>
+          </div>
+        )}
 
         {/* Abas Alternadoras: Entrar / Criar Conta */}
         {modo !== 'recuperar' && (
@@ -240,12 +241,14 @@ export const AuthModal = () => {
         <div className="auth-title-area">
           <h2 className="auth-main-title">
             {modo === 'login' && 'Acesse sua Conta de Estudos'}
-            {modo === 'cadastro' && 'Comece a Estudar Gratuitamente'}
+            {modo === 'cadastro' && (checkoutPendente ? 'Crie sua Conta para Liberar o VIP' : 'Comece a Estudar Gratuitamente')}
             {modo === 'recuperar' && 'Recuperação de Acesso'}
           </h2>
           <p className="auth-subtitle">
             {modo === 'login' && 'Acompanhe seu histórico, resolva simulados e audite seu rendimento.'}
-            {modo === 'cadastro' && 'Cadastre-se para liberar 5 questões diárias e simulados oficiais.'}
+            {modo === 'cadastro' && (checkoutPendente
+              ? 'Leva menos de 15 segundos e garante acesso vitalício vinculado ao seu perfil.'
+              : 'Cadastre-se para liberar 5 questões diárias e simulados oficiais.')}
             {modo === 'recuperar' && 'Digite seu e-mail para receber as instruções de redefinição de senha.'}
           </p>
         </div>
@@ -263,19 +266,6 @@ export const AuthModal = () => {
               <CheckCircle2 size={18} className="alert-icon" style={{ flexShrink: 0 }} />
               <span>{mensagemSucesso}</span>
             </div>
-            {modo === 'cadastro' && (
-              <button
-                type="button"
-                className="btn-primary"
-                onClick={() => {
-                  setMensagemSucesso('');
-                  mudarModo('login');
-                }}
-                style={{ fontSize: '0.8rem', padding: '0.4rem 0.9rem', marginTop: '0.2rem', alignSelf: 'flex-start' }}
-              >
-                Ir para o Login →
-              </button>
-            )}
           </div>
         )}
 
@@ -293,13 +283,13 @@ export const AuthModal = () => {
                 alignItems: 'center',
                 justifyContent: 'center',
                 gap: '8px',
-                padding: '0.58rem 0.85rem',
+                padding: '0.62rem 0.85rem',
                 borderRadius: '8px',
                 border: '1px solid #cbd5e1',
                 background: '#ffffff',
                 color: '#1e293b',
                 fontWeight: 600,
-                fontSize: '0.86rem',
+                fontSize: '0.88rem',
                 cursor: 'pointer',
                 boxShadow: '0 1px 3px rgba(0,0,0,0.06)',
                 transition: 'all 0.15s ease'
@@ -323,7 +313,7 @@ export const AuthModal = () => {
                   d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.33 0 3.26 2.64 1.25 6.58l4.03 3.15c.95-2.83 3.6-4.98 6.72-4.98z"
                 />
               </svg>
-              <span>{modo === 'login' ? 'Entrar com o Google' : 'Cadastrar com o Google'}</span>
+              <span>{modo === 'login' ? 'Entrar com o Google' : 'Continuar com o Google'}</span>
             </button>
 
             <div style={{
@@ -331,322 +321,161 @@ export const AuthModal = () => {
               alignItems: 'center',
               margin: '0.75rem 0',
               color: '#94a3b8',
-              fontSize: '0.78rem',
+              fontSize: '0.76rem',
               fontWeight: 600,
               textTransform: 'uppercase',
               letterSpacing: '0.04em'
             }}>
               <div style={{ flex: 1, height: '1px', background: '#e2e8f0' }} />
-              <span style={{ padding: '0 0.75rem' }}>ou continue com telefone ou e-mail</span>
+              <span style={{ padding: '0 0.75rem' }}>ou acesse com senha segura</span>
               <div style={{ flex: 1, height: '1px', background: '#e2e8f0' }} />
             </div>
           </div>
         )}
 
-        {/* Formulário */}
+        {/* Formulário Seguro com Senha */}
         <form onSubmit={handleSubmit} className="auth-form">
-          {/* Seletor de Método de Acesso no Login: Senha Tradicional vs Link Mágico */}
-          {modo === 'login' && (
-            <div className="auth-method-switcher">
-              <button
-                type="button"
-                className={`method-switch-pill ${metodoLogin === 'senha' ? 'active' : ''}`}
-                onClick={() => {
-                  setMetodoLogin('senha');
-                  setMensagemErro('');
-                  setMensagemSucesso('');
-                }}
-              >
-                <Lock size={14} />
-                <span>Entrar com Senha</span>
-              </button>
-              <button
-                type="button"
-                className={`method-switch-pill ${metodoLogin === 'magic' ? 'active' : ''}`}
-                onClick={() => {
-                  setMetodoLogin('magic');
-                  setMensagemErro('');
-                  setMensagemSucesso('');
-                }}
-              >
-                <Sparkles size={14} />
-                <span>Link Mágico (Sem Senha)</span>
-              </button>
+          {modo === 'cadastro' && (
+            <div className="auth-input-group">
+              <label>Nome Completo</label>
+              <div className="auth-input-wrapper">
+                <User size={18} className="input-icon" />
+                <input
+                  type="text"
+                  placeholder="Ex: Dra. Mariana Costa"
+                  value={nome}
+                  onChange={(e) => setNome(e.target.value)}
+                  required
+                />
+              </div>
             </div>
           )}
 
-          {/* FLUXO 1: LOGIN COM LINK MÁGICO / OTP */}
-          {modo === 'login' && metodoLogin === 'magic' ? (
-            <>
-              {!otpEnviado ? (
-                <div className="magic-info-banner">
-                  <Sparkles size={18} color="#0d9488" style={{ flexShrink: 0, marginTop: '2px' }} />
-                  <div>
-                    <strong style={{ color: '#0f766e', display: 'block', marginBottom: '2px' }}>Acesso Rápido sem Senha</strong>
-                    <span style={{ fontSize: '0.8rem', color: '#115e59' }}>
-                      Digite seu e-mail para receber um link de acesso com 1 clique e um código de 6 dígitos. Perfeito para estudar sem decorar senhas!
-                    </span>
-                  </div>
-                </div>
-              ) : (
-                <div className="magic-info-banner" style={{ background: '#ecfdf5', borderColor: '#a7f3d0' }}>
-                  <CheckCircle2 size={18} color="#059669" style={{ flexShrink: 0, marginTop: '2px' }} />
-                  <div>
-                    <strong style={{ color: '#065f46', display: 'block', marginBottom: '2px' }}>E-mail de acesso enviado!</strong>
-                    <span style={{ fontSize: '0.8rem', color: '#047857' }}>
-                      Enviamos para <strong>{identificador}</strong>. Você pode <strong>clicar no link do e-mail</strong> ou <strong>digitar o código de 6 dígitos</strong> recebido:
-                    </span>
-                  </div>
+          {/* CAMPO UNIFICADO: E-MAIL OU TELEFONE */}
+          <div className="auth-input-group">
+            <div className="label-with-action">
+              <label>
+                {modo === 'recuperar'
+                  ? 'E-mail Cadastrado'
+                  : tipoCanal === 'telefone'
+                  ? 'Telefone (com DDD)'
+                  : 'E-mail'}
+              </label>
+              {modo !== 'recuperar' && (
+                <div className="channel-switch-pills">
+                  <button
+                    type="button"
+                    className={`channel-pill ${tipoCanal === 'email' ? 'active' : ''}`}
+                    onClick={() => {
+                      setTipoCanal('email');
+                      setIdentificador('');
+                    }}
+                  >
+                    <Mail size={12} />
+                    <span>E-mail</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={`channel-pill ${tipoCanal === 'telefone' ? 'active' : ''}`}
+                    onClick={() => {
+                      setTipoCanal('telefone');
+                      setIdentificador('');
+                    }}
+                  >
+                    <Phone size={12} />
+                    <span>Telefone</span>
+                  </button>
                 </div>
               )}
+            </div>
 
-              <div className="auth-input-group">
-                <label>Seu E-mail Cadastrado</label>
-                <div className="auth-input-wrapper">
+            <div className="auth-input-wrapper">
+              {tipoCanal === 'telefone' && modo !== 'recuperar' ? (
+                <>
+                  <Phone size={18} className="input-icon phone" />
+                  <input
+                    type="tel"
+                    placeholder="(11) 99999-9999"
+                    value={identificador}
+                    onChange={(e) => handleFormatTelefone(e.target.value)}
+                    required
+                  />
+                </>
+              ) : (
+                <>
                   <Mail size={18} className="input-icon" />
                   <input
                     type="email"
                     placeholder="seu.email@exemplo.com"
                     value={identificador}
                     onChange={(e) => setIdentificador(e.target.value)}
-                    disabled={otpEnviado}
                     required
                   />
-                </div>
-              </div>
-
-              {otpEnviado && (
-                <div className="auth-input-group animate-fade-in">
-                  <div className="label-with-action">
-                    <label>Código de 6 dígitos (recebido no e-mail)</label>
-                    <button
-                      type="button"
-                      className="link-forgot-password"
-                      onClick={() => {
-                        setOtpEnviado(false);
-                        setCodigoOtp('');
-                        setMensagemSucesso('');
-                      }}
-                    >
-                      Trocar e-mail
-                    </button>
-                  </div>
-                  <div className="auth-input-wrapper">
-                    <KeyRound size={18} className="input-icon" />
-                    <input
-                      type="text"
-                      className="otp-digit-input"
-                      placeholder="000000"
-                      maxLength={6}
-                      value={codigoOtp}
-                      onChange={(e) => setCodigoOtp(e.target.value.replace(/\D/g, ''))}
-                      autoFocus
-                      required
-                    />
-                  </div>
-                  <div className="auth-resend-area">
-                    <span style={{ color: '#64748b' }}>Não recebeu o e-mail?</span>
-                    <button
-                      type="button"
-                      className="btn-auth-resend"
-                      disabled={timerReenvio > 0 || carregando}
-                      onClick={async () => {
-                        setCarregando(true);
-                        setMensagemErro('');
-                        try {
-                          await enviarLinkMagico(identificador.trim());
-                          setTimerReenvio(60);
-                          setMensagemSucesso('Novo e-mail com link e código reenviado!');
-                        } catch (err) {
-                          setMensagemErro(traduzirErroSupabase(err?.message));
-                        } finally {
-                          setCarregando(false);
-                        }
-                      }}
-                    >
-                      {timerReenvio > 0 ? `Reenviar em ${timerReenvio}s` : 'Reenviar código'}
-                    </button>
-                  </div>
-                </div>
+                </>
               )}
+            </div>
+          </div>
 
-              <button type="submit" className="btn-auth-submit" disabled={carregando || (otpEnviado && codigoOtp.length < 6)}>
-                {carregando ? (
-                  <span>Processando...</span>
-                ) : otpEnviado ? (
-                  <>
-                    <span>Confirmar Código e Entrar</span>
-                    <ArrowRight size={18} />
-                  </>
-                ) : (
-                  <>
-                    <span>Enviar Link de Acesso sem Senha</span>
-                    <Send size={16} />
-                  </>
-                )}
-              </button>
-            </>
-          ) : (
-            /* FLUXO 2: LOGIN TRADICIONAL / CADASTRO / RECUPERAÇÃO */
-            <>
-              {modo === 'cadastro' && (
-                <div className="auth-input-group">
-                  <label>Nome Completo</label>
-                  <div className="auth-input-wrapper">
-                    <User size={18} className="input-icon" />
-                    <input
-                      type="text"
-                      placeholder="Ex: Dra. Mariana Costa"
-                      value={nome}
-                      onChange={(e) => setNome(e.target.value)}
-                      required
-                    />
-                  </div>
-                </div>
-              )}
-
-              {/* CAMPO UNIFICADO: E-MAIL OU WHATSAPP */}
-              <div className="auth-input-group">
-                <div className="label-with-action">
-                  <label>
-                    {modo === 'recuperar'
-                      ? 'E-mail Cadastrado'
-                      : tipoCanal === 'telefone'
-                      ? 'Telefone (com DDD)'
-                      : 'E-mail'}
-                  </label>
-                  {modo !== 'recuperar' && (
-                    <div className="channel-switch-pills">
-                      <button
-                        type="button"
-                        className={`channel-pill ${tipoCanal === 'telefone' ? 'active' : ''}`}
-                        onClick={() => {
-                          setTipoCanal('telefone');
-                          setIdentificador('');
-                        }}
-                      >
-                        <Phone size={12} />
-                        <span>Telefone</span>
-                      </button>
-                      <button
-                        type="button"
-                        className={`channel-pill ${tipoCanal === 'email' ? 'active' : ''}`}
-                        onClick={() => {
-                          setTipoCanal('email');
-                          setIdentificador('');
-                        }}
-                      >
-                        <Mail size={12} />
-                        <span>E-mail</span>
-                      </button>
-                    </div>
-                  )}
-                </div>
-
-                <div className="auth-input-wrapper">
-                  {tipoCanal === 'telefone' && modo !== 'recuperar' ? (
-                    <>
-                      <Phone size={18} className="input-icon phone" />
-                      <input
-                        type="tel"
-                        placeholder="(11) 99999-9999"
-                        value={identificador}
-                        onChange={(e) => handleFormatTelefone(e.target.value)}
-                        required
-                      />
-                    </>
-                  ) : (
-                    <>
-                      <Mail size={18} className="input-icon" />
-                      <input
-                        type="email"
-                        placeholder="seu.email@exemplo.com"
-                        value={identificador}
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          if (modo !== 'recuperar' && /^\d{2}/.test(val.replace(/\D/g, '')) && !val.includes('@')) {
-                            setTipoCanal('telefone');
-                            handleFormatTelefone(val);
-                          } else {
-                            setIdentificador(val);
-                          }
-                        }}
-                        required
-                      />
-                    </>
-                  )}
-                </div>
-                {modo !== 'recuperar' && (
-                  <span className="auth-helper-note">
-                    {tipoCanal === 'telefone'
-                      ? 'Acesse ou confirme sua conta usando seu número de telefone com DDD.'
-                      : 'Acesse ou confirme sua conta usando seu melhor e-mail.'}
-                  </span>
+          {modo !== 'recuperar' && (
+            <div className="auth-input-group">
+              <div className="label-with-action">
+                <label>Senha</label>
+                {modo === 'login' && (
+                  <button
+                    type="button"
+                    className="link-forgot-password"
+                    onClick={() => mudarModo('recuperar')}
+                  >
+                    Esqueceu a senha?
+                  </button>
                 )}
               </div>
-
-              {modo !== 'recuperar' && (
-                <div className="auth-input-group">
-                  <div className="label-with-action">
-                    <label>Senha</label>
-                    {modo === 'login' && (
-                      <button
-                        type="button"
-                        className="link-forgot-password"
-                        onClick={() => mudarModo('recuperar')}
-                      >
-                        Esqueceu a senha?
-                      </button>
-                    )}
-                  </div>
-                  <div className="auth-input-wrapper">
-                    <Lock size={18} className="input-icon" />
-                    <input
-                      type="password"
-                      placeholder="Mínimo de 6 caracteres"
-                      value={senha}
-                      onChange={(e) => setSenha(e.target.value)}
-                      required
-                    />
-                  </div>
-                </div>
-              )}
-
-              {modo === 'cadastro' && (
-                <div className="auth-input-group">
-                  <label>Confirmar Senha</label>
-                  <div className="auth-input-wrapper">
-                    <KeyRound size={18} className="input-icon" />
-                    <input
-                      type="password"
-                      placeholder="Repita sua senha"
-                      value={confirmarSenha}
-                      onChange={(e) => setConfirmarSenha(e.target.value)}
-                      required
-                    />
-                  </div>
-                </div>
-              )}
-
-              <button type="submit" className="btn-auth-submit" disabled={carregando}>
-                {carregando ? (
-                  <span>Processando...</span>
-                ) : modo === 'login' ? (
-                  <>
-                    <span>Entrar na Minha Conta</span>
-                    <ArrowRight size={18} />
-                  </>
-                ) : modo === 'cadastro' ? (
-                  <>
-                    <span>Criar Minha Conta Grátis</span>
-                    <Sparkles size={18} />
-                  </>
-                ) : (
-                  <span>Enviar Link de Recuperação</span>
-                )}
-              </button>
-            </>
+              <div className="auth-input-wrapper">
+                <Lock size={18} className="input-icon" />
+                <input
+                  type="password"
+                  placeholder={modo === 'cadastro' ? 'Mínimo 8 caracteres (letras e números)' : 'Digite sua senha'}
+                  value={senha}
+                  onChange={(e) => setSenha(e.target.value)}
+                  required
+                />
+              </div>
+            </div>
           )}
+
+          {modo === 'cadastro' && (
+            <div className="auth-input-group">
+              <label>Confirmar Senha</label>
+              <div className="auth-input-wrapper">
+                <KeyRound size={18} className="input-icon" />
+                <input
+                  type="password"
+                  placeholder="Repita sua senha"
+                  value={confirmarSenha}
+                  onChange={(e) => setConfirmarSenha(e.target.value)}
+                  required
+                />
+              </div>
+            </div>
+          )}
+
+          <button type="submit" className="btn-auth-submit" disabled={carregando}>
+            {carregando ? (
+              <span>Processando...</span>
+            ) : modo === 'login' ? (
+              <>
+                <span>{checkoutPendente ? 'Entrar e Ir para Pagamento' : 'Entrar na Minha Conta'}</span>
+                <ArrowRight size={18} />
+              </>
+            ) : modo === 'cadastro' ? (
+              <>
+                <span>{checkoutPendente ? 'Criar Conta e Liberar Pagamento VIP' : 'Criar Minha Conta Grátis'}</span>
+                <Sparkles size={18} />
+              </>
+            ) : (
+              <span>Enviar Link de Recuperação</span>
+            )}
+          </button>
         </form>
 
         {/* Rodapé Alternador */}
